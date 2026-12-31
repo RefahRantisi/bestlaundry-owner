@@ -15,6 +15,15 @@ let editSelectedStatuses = [];
 let editCustomStatuses = [];
 let globalStatusCache = { add: [], edit: [] };
 let toastTimer = null;
+let realtimeChannel = null;
+const refreshTimers = {};
+
+function scheduleRefresh(key, fn, delay = 200) {
+  clearTimeout(refreshTimers[key]);
+  refreshTimers[key] = setTimeout(() => {
+    Promise.resolve(fn()).catch(() => {});
+  }, delay);
+}
 
 const $ = (id) => document.getElementById(id);
 const rupiah = (value) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(value || 0);
@@ -123,6 +132,48 @@ async function loadOwner(user) {
   $("app").classList.remove("hidden");
   await Promise.all([loadDashboard(), loadBranches(), loadEmployees()]);
   await loadReport();
+  setupOwnerRealtime();
+}
+
+function setupOwnerRealtime() {
+  if (!owner || realtimeChannel) return;
+  const ownerFilter = `owner_id=eq.${owner.id}`;
+  realtimeChannel = supabaseClient
+    .channel(`owner-realtime-${owner.id}`)
+    .on("postgres_changes", { event: "*", schema: "public", table: "laundries", filter: ownerFilter }, (payload) => {
+      if (payload.new?.name && laundry) {
+        laundry.name = payload.new.name;
+        scheduleRefresh("branches", loadBranches);
+      }
+    })
+    .on("postgres_changes", { event: "*", schema: "public", table: "branches", filter: ownerFilter }, () => {
+      scheduleRefresh("branches", loadBranches);
+    })
+    .on("postgres_changes", { event: "*", schema: "public", table: "employees", filter: ownerFilter }, () => {
+      scheduleRefresh("employees", () => Promise.all([loadEmployees(), loadDashboard()]));
+    })
+    .on("postgres_changes", { event: "*", schema: "public", table: "packages", filter: ownerFilter }, () => {
+      scheduleRefresh("packages", () => Promise.all([loadPackages(), loadDashboard()]));
+    })
+    .on("postgres_changes", { event: "*", schema: "public", table: "package_statuses", filter: ownerFilter }, () => {
+      scheduleRefresh("packages", loadPackages);
+    })
+    .on("postgres_changes", { event: "*", schema: "public", table: "transactions", filter: ownerFilter }, () => {
+      scheduleRefresh("transactions", () => Promise.all([loadDashboard(), loadReport()]));
+    })
+    .on("postgres_changes", { event: "*", schema: "public", table: "global_statuses" }, () => {
+      const addVisible = !$("page-package-add").classList.contains("hidden");
+      const editVisible = !$("page-package-edit").classList.contains("hidden");
+      if (addVisible) {
+        const branchId = $("package-branch").value;
+        scheduleRefresh("global-add", () => loadGlobalStatuses(branchId, "add", [...selectedStatuses]));
+      }
+      if (editVisible) {
+        const branchId = $("edit-package-branch").value;
+        scheduleRefresh("global-edit", () => loadGlobalStatuses(branchId, "edit", [...editSelectedStatuses]));
+      }
+    })
+    .subscribe();
 }
 
 function showLogin() {
