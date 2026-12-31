@@ -133,6 +133,13 @@ function showAccessError(message) {
 }
 
 async function signOut() {
+  const confirmed = await showConfirm({
+    title: "Keluar dari akun?",
+    message: "Anda perlu masuk kembali dengan akun Google untuk mengakses halaman pemilik.",
+    confirmText: "Ya, keluar",
+    danger: true
+  });
+  if (!confirmed) return;
   await supabaseClient.auth.signOut();
   location.reload();
 }
