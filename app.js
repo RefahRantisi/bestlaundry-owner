@@ -4,6 +4,7 @@ const supabaseClient = window.supabase.createClient(config.SUPABASE_URL, config.
 let owner = null;
 let laundry = null;
 let branches = [];
+let employeesData = [];
 let packages = [];
 let allPackages = [];
 let selectedPackageBranch = "";
@@ -19,10 +20,42 @@ const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => 
 const PAGE_TITLES = {
   dashboard: "Dashboard",
   employees: "Karyawan",
+  "employee-add": "Tambah Karyawan",
+  "employee-edit": "Edit Karyawan",
   branches: "Cabang",
   packages: "Paket Laundry",
   reports: "Laporan"
 };
+
+const NAV_OWNER = {
+  "employee-add": "employees",
+  "employee-edit": "employees"
+};
+
+const EYE_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
+
+let confirmResolver = null;
+function showConfirm({ title = "Konfirmasi", message = "", confirmText = "Ya, lanjutkan", danger = false }) {
+  $("confirm-modal-title").textContent = title;
+  $("confirm-modal-message").textContent = message;
+  const okButton = $("confirm-ok");
+  okButton.textContent = confirmText;
+  okButton.classList.toggle("danger", danger);
+  okButton.classList.toggle("primary", !danger);
+  $("confirm-modal").classList.remove("hidden");
+  return new Promise((resolve) => {
+    confirmResolver = resolve;
+  });
+}
+
+function resolveConfirm(result) {
+  $("confirm-modal").classList.add("hidden");
+  if (confirmResolver) {
+    const done = confirmResolver;
+    confirmResolver = null;
+    done(result);
+  }
+}
 
 function showToast(message, type = "success") {
   const el = $("toast");
@@ -47,8 +80,9 @@ function setBusy(button, busy, busyText) {
 
 function navigateTo(pageKey) {
   if (!PAGE_TITLES[pageKey]) return;
+  const activeNav = NAV_OWNER[pageKey] || pageKey;
   document.querySelectorAll(".nav-button").forEach((item) => {
-    item.classList.toggle("active", item.dataset.page === pageKey);
+    item.classList.toggle("active", item.dataset.page === activeNav);
   });
   document.querySelectorAll(".page").forEach((page) => page.classList.add("hidden"));
   $(`page-${pageKey}`).classList.remove("hidden");
@@ -175,6 +209,7 @@ function updateBranchPrerequisiteUI() {
   const noBranches = branches.length === 0;
   $("employee-branch-notice").classList.toggle("hidden", !noBranches);
   $("package-branch-notice").classList.toggle("hidden", !noBranches);
+  $("open-employee-add").disabled = noBranches;
   $("employee-submit").disabled = noBranches;
   $("package-submit").disabled = noBranches;
 }
@@ -186,17 +221,20 @@ async function loadBranches() {
   updateBranchPrerequisiteUI();
 
   const prevEmpBranch = $("employee-branch").value;
+  const prevEditEmpBranch = $("edit-employee-branch").value;
   const prevPkgBranch = $("package-branch").value;
   const prevPkgListBranch = $("package-list-branch").value;
   const prevReportBranch = $("report-branch").value;
 
   const branchOptions = branches.map((branch) => `<option value="${branch.id}">${escapeHtml(branch.name)}</option>`).join("");
   $("employee-branch").innerHTML = branchOptions;
+  $("edit-employee-branch").innerHTML = branchOptions;
   $("package-branch").innerHTML = branchOptions;
   $("package-list-branch").innerHTML = `<option value="">Semua cabang</option>${branchOptions}`;
   $("report-branch").innerHTML = `<option value="">Semua cabang</option>${branchOptions}`;
 
   if (prevEmpBranch && branches.some((b) => b.id === prevEmpBranch)) $("employee-branch").value = prevEmpBranch;
+  if (prevEditEmpBranch && branches.some((b) => b.id === prevEditEmpBranch)) $("edit-employee-branch").value = prevEditEmpBranch;
   if (prevPkgBranch && branches.some((b) => b.id === prevPkgBranch)) $("package-branch").value = prevPkgBranch;
   if (prevPkgListBranch && branches.some((b) => b.id === prevPkgListBranch)) $("package-list-branch").value = prevPkgListBranch;
   if (prevReportBranch && branches.some((b) => b.id === prevReportBranch)) $("report-branch").value = prevReportBranch;
@@ -243,20 +281,93 @@ async function createDefaultStatuses(branchId) {
 async function loadEmployees() {
   const { data, error } = await supabaseClient.from("employees").select("*,branches(name)").eq("owner_id", owner.id).order("created_at", { ascending: false });
   if (error) return $("employee-error").textContent = error.message;
-  $("employee-list").innerHTML = (data || []).map((row) => `
-    <tr>
-      <td>${escapeHtml(row.name)}</td>
-      <td>${escapeHtml(row.email)}</td>
-      <td>${escapeHtml(row.branches?.name || "-")}</td>
-      <td><span class="status-badge ${row.is_active ? "active" : "inactive"}">${row.is_active ? "Aktif" : "Nonaktif"}</span></td>
-      <td><button class="toggle ${row.is_active ? "on" : "off"}" data-employee="${row.id}" data-active="${row.is_active}">${row.is_active ? "Nonaktifkan" : "Aktifkan"}</button></td>
-    </tr>
-  `).join("") || `<tr><td colspan="5" class="empty-cell">Belum ada karyawan.</td></tr>`;
+  employeesData = data || [];
+  $("employee-list").innerHTML = employeesData.map((row) => {
+    const hasPassword = Boolean(row.password_plain);
+    const passwordCell = hasPassword
+      ? `<div class="password-cell">
+           <span class="password-mask" data-password-mask="${row.id}">******</span>
+           <button type="button" class="eye-button" data-eye="${row.id}" aria-label="Tahan untuk melihat password" title="Tahan untuk melihat password">${EYE_ICON_SVG}</button>
+         </div>`
+      : `<span class="hint">Belum tersimpan</span>`;
+    return `
+      <tr>
+        <td>${escapeHtml(row.name)}</td>
+        <td>${escapeHtml(row.email)}</td>
+        <td>${passwordCell}</td>
+        <td>${escapeHtml(row.branches?.name || "-")}</td>
+        <td>
+          <button type="button" class="status-badge clickable ${row.is_active ? "active" : "inactive"}" data-status-toggle="${row.id}" title="Klik untuk ${row.is_active ? "menonaktifkan" : "mengaktifkan"}">
+            ${row.is_active ? "Aktif" : "Nonaktif"}
+          </button>
+        </td>
+        <td>
+          <button type="button" class="button secondary compact" data-edit-employee="${row.id}">Edit</button>
+        </td>
+      </tr>
+    `;
+  }).join("") || `<tr><td colspan="6" class="empty-cell">Belum ada karyawan.</td></tr>`;
 
-  document.querySelectorAll("[data-employee]").forEach((button) => {
-    button.addEventListener("click", () => toggleEmployee(button));
+  document.querySelectorAll("[data-status-toggle]").forEach((button) => {
+    button.addEventListener("click", () => confirmToggleEmployee(button));
+  });
+
+  document.querySelectorAll("[data-edit-employee]").forEach((button) => {
+    button.addEventListener("click", () => openEditEmployee(button.dataset.editEmployee));
+  });
+
+  document.querySelectorAll("[data-eye]").forEach((button) => {
+    const id = button.dataset.eye;
+    const emp = employeesData.find((item) => item.id === id);
+    const maskEl = document.querySelector(`[data-password-mask="${id}"]`);
+    if (!emp || !maskEl) return;
+
+    const reveal = (event) => {
+      event.preventDefault();
+      maskEl.textContent = emp.password_plain || "";
+      button.classList.add("revealing");
+    };
+    const hide = () => {
+      maskEl.textContent = "******";
+      button.classList.remove("revealing");
+    };
+
+    button.addEventListener("pointerdown", reveal);
+    button.addEventListener("pointerup", hide);
+    button.addEventListener("pointerleave", hide);
+    button.addEventListener("pointercancel", hide);
+    button.addEventListener("contextmenu", (event) => event.preventDefault());
+    button.addEventListener("keydown", (event) => {
+      if (event.key === " " || event.key === "Enter") reveal(event);
+    });
+    button.addEventListener("keyup", hide);
+    button.addEventListener("blur", hide);
   });
 }
+
+function openEditEmployee(employeeId) {
+  const emp = employeesData.find((item) => item.id === employeeId);
+  if (!emp) return;
+  $("employee-edit-error").textContent = "";
+  $("edit-employee-id").value = emp.id;
+  $("edit-employee-name").value = emp.name || "";
+  $("edit-employee-email").value = emp.email || "";
+  $("edit-employee-branch").value = emp.branch_id || "";
+  $("edit-employee-password").value = "";
+  navigateTo("employee-edit");
+}
+
+$("open-employee-add").addEventListener("click", () => {
+  $("employee-add-error").textContent = "";
+  $("employee-form").reset();
+  navigateTo("employee-add");
+});
+
+$("confirm-cancel").addEventListener("click", () => resolveConfirm(false));
+$("confirm-ok").addEventListener("click", () => resolveConfirm(true));
+$("confirm-modal").addEventListener("click", (event) => {
+  if (event.target === $("confirm-modal")) resolveConfirm(false);
+});
 
 async function callEdgeFunction(name, body) {
   const { data: { session }, error: sessionError } = await supabaseClient.auth.getSession();
@@ -285,42 +396,87 @@ async function callEdgeFunction(name, body) {
   }
 }
 
-async function toggleEmployee(button) {
+async function confirmToggleEmployee(button) {
   $("employee-error").textContent = "";
-  const active = button.dataset.active === "true";
-  setBusy(button, true, "Memproses...");
+  const emp = employeesData.find((item) => item.id === button.dataset.statusToggle);
+  if (!emp) return;
+  const nextActive = !emp.is_active;
+  const confirmed = await showConfirm({
+    title: nextActive ? "Aktifkan karyawan?" : "Nonaktifkan karyawan?",
+    message: nextActive
+      ? `Akun "${emp.name}" (${emp.email}) akan diaktifkan kembali dan dapat login.`
+      : `Akun "${emp.name}" (${emp.email}) akan dinonaktifkan dan tidak dapat login sementara.`,
+    confirmText: nextActive ? "Ya, aktifkan" : "Ya, nonaktifkan",
+    danger: !nextActive
+  });
+  if (!confirmed) return;
+
+  button.disabled = true;
   try {
-    const res = await callEdgeFunction("manage-employee", { action: "set_status", employee_id: button.dataset.employee, is_active: !active });
+    const res = await callEdgeFunction("manage-employee", { action: "set_status", employee_id: emp.id, is_active: nextActive });
     if (!res.ok) return $("employee-error").textContent = res.error || "Gagal mengubah status.";
     await Promise.all([loadEmployees(), loadDashboard()]);
-    showToast(!active ? "Akun karyawan diaktifkan." : "Akun karyawan dinonaktifkan.");
+    showToast(nextActive ? `Akun "${emp.name}" diaktifkan.` : `Akun "${emp.name}" dinonaktifkan.`);
   } finally {
-    if (document.body.contains(button)) setBusy(button, false);
+    if (document.body.contains(button)) button.disabled = false;
   }
 }
 
 $("employee-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  $("employee-error").textContent = "";
+  $("employee-add-error").textContent = "";
   const formEl = event.currentTarget;
   const submitButton = $("employee-submit");
   const form = new FormData(formEl);
   const name = String(form.get("name") || "").trim();
   const email = String(form.get("email") || "").trim();
   const branchId = String(form.get("branch_id") || "");
+  const password = String(form.get("password") || "").trim();
 
-  setBusy(submitButton, true, "Membuat akun...");
+  if (password && password.length < 6) {
+    return $("employee-add-error").textContent = "Password minimal 6 karakter.";
+  }
+
+  setBusy(submitButton, true, "Menyimpan...");
   try {
-    const res = await callEdgeFunction("manage-employee", { action: "create", name, email, branch_id: branchId });
-    if (!res.ok) return $("employee-error").textContent = res.error || "Gagal membuat akun.";
+    const res = await callEdgeFunction("manage-employee", { action: "create", name, email, branch_id: branchId, password });
+    if (!res.ok) return $("employee-add-error").textContent = res.error || "Gagal membuat akun.";
     $("temp-account").textContent = `${name} (${email})`;
     $("temp-password").textContent = res.data.temporary_password;
     $("copy-password").textContent = "Salin password";
-    $("password-modal").classList.remove("hidden");
     formEl.reset();
-    $("employee-branch").value = branchId;
     await Promise.all([loadEmployees(), loadDashboard()]);
+    navigateTo("employees");
+    $("password-modal").classList.remove("hidden");
     showToast(`Akun karyawan "${name}" berhasil dibuat.`);
+  } finally {
+    setBusy(submitButton, false);
+  }
+});
+
+$("employee-edit-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("employee-edit-error").textContent = "";
+  const formEl = event.currentTarget;
+  const submitButton = $("employee-edit-submit");
+  const form = new FormData(formEl);
+  const employeeId = String(form.get("employee_id") || "");
+  const name = String(form.get("name") || "").trim();
+  const email = String(form.get("email") || "").trim();
+  const branchId = String(form.get("branch_id") || "");
+  const password = String(form.get("password") || "").trim();
+
+  if (password && password.length < 6) {
+    return $("employee-edit-error").textContent = "Password baru minimal 6 karakter.";
+  }
+
+  setBusy(submitButton, true, "Menyimpan...");
+  try {
+    const res = await callEdgeFunction("manage-employee", { action: "update", employee_id: employeeId, name, email, branch_id: branchId, password });
+    if (!res.ok) return $("employee-edit-error").textContent = res.error || "Gagal memperbarui karyawan.";
+    await Promise.all([loadEmployees(), loadDashboard()]);
+    navigateTo("employees");
+    showToast(`Data karyawan "${name}" berhasil diperbarui.`);
   } finally {
     setBusy(submitButton, false);
   }

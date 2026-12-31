@@ -665,13 +665,64 @@ th {
   white-space: normal;
 }
 
+.page-back {
+  display: flex;
+  align-items: center;
+}
+
+.password-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.password-mask {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.eye-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--muted);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.eye-button:hover,
+.eye-button.revealing {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.eye-button svg {
+  width: 15px;
+  height: 15px;
+  pointer-events: none;
+}
+
 .status-badge {
   display: inline-flex;
   align-items: center;
+  border: 1px solid transparent;
   border-radius: 999px;
-  padding: 3px 10px;
+  padding: 4px 11px;
   font-size: 12px;
   font-weight: 600;
+  transition: filter 0.15s ease, box-shadow 0.15s ease;
 }
 
 .status-badge.active {
@@ -682,6 +733,24 @@ th {
 .status-badge.inactive {
   background: var(--danger-soft);
   color: var(--danger);
+}
+
+.status-badge.clickable {
+  cursor: pointer;
+}
+
+.status-badge.clickable:hover:not(:disabled) {
+  filter: brightness(0.95);
+  box-shadow: 0 0 0 2px rgba(15, 98, 133, 0.15);
+}
+
+.button.danger {
+  background: var(--danger);
+  color: #fff;
+}
+
+.button.danger:hover:not(:disabled) {
+  background: #991b1b;
 }
 
 .toggle {
