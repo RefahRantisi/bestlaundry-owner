@@ -1434,7 +1434,7 @@ async function loadReport() {
   reportRows = data || [];
   $("report-transactions").textContent = reportRows.length;
   $("report-revenue").textContent = rupiah(reportRows.reduce((sum, row) => sum + Number(row.total_price || 0), 0));
-  $("report-items").textContent = reportRows.reduce((sum, row) => sum + Number(row.item_count || 0), 0);
+  $("report-items").textContent = Math.round(reportRows.reduce((sum, row) => sum + Number(row.item_count || 0), 0) * 100) / 100;
   $("export-excel").disabled = reportRows.length === 0;
   $("report-list").innerHTML = reportRows.map((row) => `
     <tr>
