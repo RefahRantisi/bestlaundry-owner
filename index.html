@@ -22,19 +22,52 @@
     </section>
   </main>
 
+  <main id="owner-setup-screen" class="login-screen hidden">
+    <section class="login-card setup-card">
+      <div class="brand-mark">BL</div>
+      <h1>Data Diri Pemilik</h1>
+      <p>Langkah 1 dari 2 — Lengkapi profil pemilik sebelum mengisi data laundry pertama.</p>
+      <form id="owner-profile-form" class="form-grid setup-form">
+        <label>Nama depan
+          <input name="first_name" id="owner-first-name" required maxlength="60" placeholder="Contoh: Budi">
+        </label>
+        <label>Nama belakang (opsional)
+          <input name="last_name" id="owner-last-name" maxlength="60" placeholder="Contoh: Santoso">
+        </label>
+        <label>No. Telp / WA
+          <input name="phone" id="owner-phone" type="tel" required maxlength="25" placeholder="Contoh: 081234567890">
+        </label>
+        <label>Gender
+          <input type="hidden" name="gender" id="owner-gender">
+          <button type="button" id="owner-gender-trigger" class="select-trigger placeholder">Pilih gender</button>
+        </label>
+        <button id="owner-profile-submit" class="button primary full" type="submit">Lanjut ke data laundry</button>
+        <button id="owner-setup-logout" class="button ghost full" type="button">Ganti akun Google</button>
+      </form>
+      <p id="owner-setup-error" class="error"></p>
+    </section>
+  </main>
+
   <main id="setup-screen" class="login-screen hidden">
     <section class="login-card setup-card">
       <div class="brand-mark">BL</div>
       <h1>Data Laundry Pertama</h1>
-      <p>Lengkapi data laundry Anda. Cabang pertama akan otomatis dibuat dengan nama “Pusat”.</p>
+      <p>Langkah 2 dari 2 — Lengkapi data laundry dan cabang pertama Anda.</p>
       <form id="laundry-form" class="form-grid setup-form">
         <label>Nama laundry
           <input name="laundry_name" required maxlength="80" placeholder="Contoh: BestLaundry Jaya">
         </label>
-        <label>Alamat laundry
-          <textarea name="address" required maxlength="250" rows="3" placeholder="Alamat lengkap cabang pusat"></textarea>
+        <label>Cabang
+          <input name="branch_name" id="setup-branch-name" required maxlength="80" value="Pusat" placeholder="Contoh: Pusat">
         </label>
-        <button class="button primary full" type="submit">Simpan dan lanjutkan</button>
+        <label>Nomor telp / WA cabang
+          <input name="branch_phone" type="tel" required maxlength="25" placeholder="Contoh: 081234567890">
+        </label>
+        <label>Alamat
+          <textarea name="address" required maxlength="250" rows="3" placeholder="Alamat lengkap cabang"></textarea>
+        </label>
+        <button id="setup-submit" class="button primary full" type="submit">Simpan dan lanjutkan</button>
+        <button id="setup-logout" class="button ghost full" type="button">Keluar</button>
       </form>
       <p id="setup-error" class="error"></p>
     </section>

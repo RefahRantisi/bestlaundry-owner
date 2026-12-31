@@ -1,6 +1,7 @@
 const config = window.BESTLAUNDRY_CONFIG;
 const supabaseClient = window.supabase.createClient(config.SUPABASE_URL, config.SUPABASE_ANON_KEY);
 
+let currentAuthUser = null;
 let owner = null;
 let laundry = null;
 let branches = [];
@@ -116,18 +117,27 @@ async function init() {
   await loadOwner(session.user);
 }
 
+const GENDER_OPTIONS = [
+  { value: "Laki-laki", label: "Laki-laki" },
+  { value: "Perempuan", label: "Perempuan" }
+];
+
 async function loadOwner(user) {
+  currentAuthUser = user;
   const { data, error } = await supabaseClient.from("owners").select("*").eq("auth_user_id", user.id).maybeSingle();
   if (error) return showAccessError(error.message);
-  if (!data) return showAccessError("Akun Google ini belum didaftarkan sebagai pemilik. Jalankan bootstrap owner pada Supabase.");
-  owner = data;
-  $("owner-email").textContent = user.email || data.email;
+  owner = data || null;
+  if (!owner || !owner.first_name || !owner.phone || !owner.gender) {
+    return showOwnerSetup(owner, user);
+  }
+  $("owner-email").textContent = user.email || owner.email;
   const { data: laundryData, error: laundryError } = await supabaseClient.from("laundries").select("*").eq("owner_id", owner.id).maybeSingle();
   if (laundryError) return showAccessError(laundryError.message);
   laundry = laundryData;
   if (!laundry) return showSetup();
   $("loading").classList.add("hidden");
   $("login-screen").classList.add("hidden");
+  $("owner-setup-screen").classList.add("hidden");
   $("setup-screen").classList.add("hidden");
   $("app").classList.remove("hidden");
   await Promise.all([loadDashboard(), loadBranches(), loadEmployees()]);
@@ -178,18 +188,43 @@ function setupOwnerRealtime() {
 
 function showLogin() {
   $("loading").classList.add("hidden");
+  $("owner-setup-screen").classList.add("hidden");
+  $("setup-screen").classList.add("hidden");
+  $("app").classList.add("hidden");
   $("login-screen").classList.remove("hidden");
+}
+
+function showOwnerSetup(existingOwner, user) {
+  $("loading").classList.add("hidden");
+  $("login-screen").classList.add("hidden");
+  $("setup-screen").classList.add("hidden");
+  $("app").classList.add("hidden");
+  $("owner-setup-error").textContent = "";
+
+  const fullName = String(user?.user_metadata?.full_name || user?.user_metadata?.name || "").trim();
+  const [suggestedFirst = "", ...restName] = fullName ? fullName.split(/\s+/) : [];
+  $("owner-first-name").value = existingOwner?.first_name || suggestedFirst;
+  $("owner-last-name").value = existingOwner?.last_name || restName.join(" ");
+  $("owner-phone").value = existingOwner?.phone || "";
+  setOptionFieldValue("owner-gender", "owner-gender-trigger", GENDER_OPTIONS, existingOwner?.gender || "", "Pilih gender");
+
+  $("owner-setup-screen").classList.remove("hidden");
 }
 
 function showSetup() {
   $("loading").classList.add("hidden");
   $("login-screen").classList.add("hidden");
+  $("owner-setup-screen").classList.add("hidden");
+  $("setup-error").textContent = "";
+  $("setup-branch-name").value = $("setup-branch-name").value.trim() || "Pusat";
   $("setup-screen").classList.remove("hidden");
   $("app").classList.add("hidden");
 }
 
 function showAccessError(message) {
   $("loading").classList.add("hidden");
+  $("owner-setup-screen").classList.add("hidden");
+  $("setup-screen").classList.add("hidden");
   $("login-screen").classList.remove("hidden");
   $("login-error").textContent = message;
 }
@@ -219,21 +254,113 @@ $("google-login").addEventListener("click", async () => {
 
 $("logout").addEventListener("click", signOut);
 $("mobile-logout").addEventListener("click", signOut);
+$("owner-setup-logout").addEventListener("click", signOut);
+$("setup-logout").addEventListener("click", signOut);
+
+$("owner-gender-trigger").addEventListener("click", () => {
+  openOptionPicker({
+    title: "Pilih gender",
+    options: GENDER_OPTIONS,
+    selectedValue: $("owner-gender").value,
+    onSelect: (value) => setOptionFieldValue("owner-gender", "owner-gender-trigger", GENDER_OPTIONS, value, "Pilih gender")
+  });
+});
+
+$("owner-profile-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("owner-setup-error").textContent = "";
+  const submitButton = $("owner-profile-submit");
+  const form = new FormData(event.currentTarget);
+  const firstName = String(form.get("first_name") || "").trim();
+  const lastName = String(form.get("last_name") || "").trim();
+  const phone = String(form.get("phone") || "").trim();
+  const gender = String(form.get("gender") || "").trim();
+
+  if (!firstName || !phone || !gender) {
+    return $("owner-setup-error").textContent = "Nama depan, no. telp/WA, dan gender wajib diisi.";
+  }
+
+  setBusy(submitButton, true, "Menyimpan...");
+  try {
+    if (owner?.id) {
+      const { data: updated, error } = await supabaseClient
+        .from("owners")
+        .update({ first_name: firstName, last_name: lastName || null, phone, gender })
+        .eq("id", owner.id)
+        .eq("auth_user_id", currentAuthUser.id)
+        .select("*")
+        .single();
+      if (error) return $("owner-setup-error").textContent = error.message;
+      owner = updated;
+    } else {
+      const { data: created, error } = await supabaseClient
+        .from("owners")
+        .insert({
+          auth_user_id: currentAuthUser.id,
+          email: currentAuthUser.email,
+          first_name: firstName,
+          last_name: lastName || null,
+          phone,
+          gender
+        })
+        .select("*")
+        .single();
+      if (error) return $("owner-setup-error").textContent = error.message;
+      owner = created;
+    }
+
+    $("owner-email").textContent = currentAuthUser.email || owner.email;
+    const { data: laundryData, error: laundryError } = await supabaseClient
+      .from("laundries")
+      .select("*")
+      .eq("owner_id", owner.id)
+      .maybeSingle();
+    if (laundryError) return $("owner-setup-error").textContent = laundryError.message;
+    laundry = laundryData;
+    if (!laundry) {
+      showSetup();
+      showToast("Data diri pemilik tersimpan. Lengkapi data laundry pertama.");
+    } else {
+      await loadOwner(currentAuthUser);
+    }
+  } finally {
+    setBusy(submitButton, false);
+  }
+});
 
 $("laundry-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   $("setup-error").textContent = "";
-  const submitButton = event.currentTarget.querySelector('button[type="submit"]');
+  const submitButton = $("setup-submit");
   const form = new FormData(event.currentTarget);
   const name = String(form.get("laundry_name") || "").trim();
+  const branchName = String(form.get("branch_name") || "").trim();
+  const branchPhone = String(form.get("branch_phone") || "").trim();
   const address = String(form.get("address") || "").trim();
-  if (!name || !address) return $("setup-error").textContent = "Nama laundry dan alamat wajib diisi.";
+  if (!name || !branchName || !branchPhone || !address) {
+    return $("setup-error").textContent = "Nama laundry, cabang, nomor telp/WA cabang, dan alamat wajib diisi.";
+  }
 
   setBusy(submitButton, true, "Menyimpan...");
   try {
-    const { data: createdLaundry, error: laundryError } = await supabaseClient.from("laundries").insert({ owner_id: owner.id, name }).select("id").single();
+    const { data: createdLaundry, error: laundryError } = await supabaseClient
+      .from("laundries")
+      .insert({ owner_id: owner.id, name })
+      .select("id")
+      .single();
     if (laundryError) return $("setup-error").textContent = laundryError.message;
-    const { data: createdBranch, error: branchError } = await supabaseClient.from("branches").insert({ owner_id: owner.id, laundry_id: createdLaundry.id, name: "Pusat", address }).select("id").single();
+    const { data: createdBranch, error: branchError } = await supabaseClient
+      .from("branches")
+      .insert({
+        owner_id: owner.id,
+        laundry_id: createdLaundry.id,
+        laundry_name: name,
+        name: branchName,
+        phone: branchPhone,
+        address
+      })
+      .select("id")
+      .single();
     if (branchError) {
       await supabaseClient.from("laundries").delete().eq("id", createdLaundry.id);
       return $("setup-error").textContent = branchError.message;
