@@ -23,13 +23,17 @@ const PAGE_TITLES = {
   "employee-add": "Tambah Karyawan",
   "employee-edit": "Edit Karyawan",
   branches: "Cabang",
+  "branch-add": "Tambah Cabang",
+  "branch-edit": "Edit Cabang",
   packages: "Paket Laundry",
   reports: "Laporan"
 };
 
 const NAV_OWNER = {
   "employee-add": "employees",
-  "employee-edit": "employees"
+  "employee-edit": "employees",
+  "branch-add": "branches",
+  "branch-edit": "branches"
 };
 
 const EYE_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
@@ -212,6 +216,48 @@ async function loadDashboard() {
   $("today-revenue").textContent = rupiah((todayRows || []).reduce((sum, row) => sum + Number(row.total_price || 0), 0));
 }
 
+let scopeResolver = null;
+function showLaundryScopeModal(newName, branchName) {
+  $("laundry-scope-message").textContent = `Anda mengubah nama laundry menjadi "${newName}". Terapkan ke semua cabang atau hanya cabang "${branchName}"?`;
+  $("laundry-scope-modal").classList.remove("hidden");
+  return new Promise((resolve) => {
+    scopeResolver = resolve;
+  });
+}
+
+function resolveLaundryScope(choice) {
+  $("laundry-scope-modal").classList.add("hidden");
+  if (scopeResolver) {
+    const done = scopeResolver;
+    scopeResolver = null;
+    done(choice);
+  }
+}
+
+$("scope-all").addEventListener("click", () => resolveLaundryScope("all"));
+$("scope-single").addEventListener("click", () => resolveLaundryScope("single"));
+$("scope-cancel").addEventListener("click", () => resolveLaundryScope(null));
+$("laundry-scope-modal").addEventListener("click", (event) => {
+  if (event.target === $("laundry-scope-modal")) resolveLaundryScope(null);
+});
+
+$("open-branch-add").addEventListener("click", () => {
+  $("branch-add-error").textContent = "";
+  $("branch-form").reset();
+  navigateTo("branch-add");
+});
+
+function openEditBranch(branchId) {
+  const branch = branches.find((item) => item.id === branchId);
+  if (!branch) return;
+  $("branch-edit-error").textContent = "";
+  $("edit-branch-id").value = branch.id;
+  $("edit-branch-laundry-name").value = branch.laundry_name || laundry.name || "";
+  $("edit-branch-name").value = branch.name || "";
+  $("edit-branch-address").value = branch.address || "";
+  navigateTo("branch-edit");
+}
+
 function updateBranchPrerequisiteUI() {
   const noBranches = branches.length === 0;
   $("employee-branch-notice").classList.toggle("hidden", !noBranches);
@@ -245,7 +291,21 @@ async function loadBranches() {
   if (prevPkgListBranch && branches.some((b) => b.id === prevPkgListBranch)) $("package-list-branch").value = prevPkgListBranch;
   if (prevReportBranch && branches.some((b) => b.id === prevReportBranch)) $("report-branch").value = prevReportBranch;
 
-  $("branch-list").innerHTML = branches.map((branch) => `<tr><td>${escapeHtml(laundry.name)}</td><td>${escapeHtml(branch.name)}</td><td>${escapeHtml(branch.address)}</td></tr>`).join("") || `<tr><td colspan="3" class="empty-cell">Belum ada cabang.</td></tr>`;
+  $("branch-list").innerHTML = branches.map((branch) => {
+    const displayLaundryName = branch.laundry_name || laundry.name;
+    return `
+      <tr>
+        <td>${escapeHtml(displayLaundryName)}</td>
+        <td>${escapeHtml(branch.name)}</td>
+        <td>${escapeHtml(branch.address)}</td>
+        <td><button type="button" class="button secondary compact" data-edit-branch="${branch.id}">Edit</button></td>
+      </tr>
+    `;
+  }).join("") || `<tr><td colspan="4" class="empty-cell">Belum ada cabang.</td></tr>`;
+
+  document.querySelectorAll("[data-edit-branch]").forEach((button) => {
+    button.addEventListener("click", () => openEditBranch(button.dataset.editBranch));
+  });
 
   await loadGlobalStatuses($("package-branch").value);
   await loadPackages();
@@ -253,26 +313,98 @@ async function loadBranches() {
 
 $("branch-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  $("branch-error").textContent = "";
+  $("branch-add-error").textContent = "";
   const formEl = event.currentTarget;
   const submitButton = $("branch-submit");
   const form = new FormData(formEl);
   const name = String(form.get("branch_name") || "").trim();
   const address = String(form.get("address") || "").trim();
-  if (!name || !address) return $("branch-error").textContent = "Nama cabang dan alamat wajib diisi.";
+  if (!name || !address) return $("branch-add-error").textContent = "Nama cabang dan alamat wajib diisi.";
 
   setBusy(submitButton, true, "Menyimpan...");
   try {
-    const { data: createdBranch, error } = await supabaseClient.from("branches").insert({ owner_id: owner.id, laundry_id: laundry.id, name, address }).select("id").single();
-    if (error) return $("branch-error").textContent = error.message;
+    const { data: createdBranch, error } = await supabaseClient
+      .from("branches")
+      .insert({ owner_id: owner.id, laundry_id: laundry.id, laundry_name: laundry.name, name, address })
+      .select("id")
+      .single();
+    if (error) return $("branch-add-error").textContent = error.message;
     const { error: statusError } = await createDefaultStatuses(createdBranch.id);
     if (statusError) {
       await supabaseClient.from("branches").delete().eq("id", createdBranch.id);
-      return $("branch-error").textContent = statusError.message;
+      return $("branch-add-error").textContent = statusError.message;
     }
     formEl.reset();
     await loadBranches();
+    navigateTo("branches");
     showToast(`Cabang "${name}" berhasil ditambahkan.`);
+  } finally {
+    setBusy(submitButton, false);
+  }
+});
+
+$("branch-edit-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("branch-edit-error").textContent = "";
+  const submitButton = $("branch-edit-submit");
+  const form = new FormData(event.currentTarget);
+  const branchId = String(form.get("branch_id") || "");
+  const newLaundryName = String(form.get("laundry_name") || "").trim();
+  const name = String(form.get("branch_name") || "").trim();
+  const address = String(form.get("address") || "").trim();
+
+  if (!branchId || !newLaundryName || !name || !address) {
+    return $("branch-edit-error").textContent = "Semua field wajib diisi.";
+  }
+
+  const branch = branches.find((item) => item.id === branchId);
+  if (!branch) return $("branch-edit-error").textContent = "Cabang tidak ditemukan.";
+
+  const currentLaundryName = branch.laundry_name || laundry.name || "";
+  const laundryNameChanged = newLaundryName !== currentLaundryName;
+  let scope = "single";
+
+  if (laundryNameChanged) {
+    scope = await showLaundryScopeModal(newLaundryName, name);
+    if (!scope) return;
+  }
+
+  setBusy(submitButton, true, "Menyimpan...");
+  try {
+    if (laundryNameChanged && scope === "all") {
+      const { error: laundryUpdateError } = await supabaseClient
+        .from("laundries")
+        .update({ name: newLaundryName })
+        .eq("id", laundry.id)
+        .eq("owner_id", owner.id);
+      if (laundryUpdateError) return $("branch-edit-error").textContent = laundryUpdateError.message;
+
+      const { error: allBranchesError } = await supabaseClient
+        .from("branches")
+        .update({ laundry_name: newLaundryName })
+        .eq("owner_id", owner.id);
+      if (allBranchesError) return $("branch-edit-error").textContent = allBranchesError.message;
+
+      laundry.name = newLaundryName;
+    }
+
+    const branchUpdate = { name, address };
+    if (laundryNameChanged) branchUpdate.laundry_name = newLaundryName;
+
+    const { error: branchError } = await supabaseClient
+      .from("branches")
+      .update(branchUpdate)
+      .eq("id", branchId)
+      .eq("owner_id", owner.id);
+    if (branchError) return $("branch-edit-error").textContent = branchError.message;
+
+    await loadBranches();
+    navigateTo("branches");
+    showToast(
+      laundryNameChanged && scope === "all"
+        ? `Cabang "${name}" dan nama laundry di semua cabang diperbarui.`
+        : `Cabang "${name}" berhasil diperbarui.`
+    );
   } finally {
     setBusy(submitButton, false);
   }

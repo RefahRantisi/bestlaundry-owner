@@ -172,6 +172,27 @@
 
       <section id="page-branches" class="page hidden">
         <article class="card">
+          <div class="card-heading">
+            <h3>Daftar cabang</h3>
+            <button id="open-branch-add" type="button" class="button primary compact">Tambah cabang</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Nama laundry</th><th>Cabang</th><th>Alamat</th><th>Aksi</th></tr>
+              </thead>
+              <tbody id="branch-list"></tbody>
+            </table>
+          </div>
+          <p id="branch-error" class="error"></p>
+        </article>
+      </section>
+
+      <section id="page-branch-add" class="page hidden">
+        <div class="page-back">
+          <button type="button" class="button ghost compact" data-go-page="branches">← Kembali ke Daftar cabang</button>
+        </div>
+        <article class="card">
           <h3>Tambah cabang</h3>
           <p class="card-subtitle">Setiap cabang baru otomatis mendapat status awal: Diterima, Dicuci, Disetrika, Selesai.</p>
           <form id="branch-form" class="form-grid">
@@ -182,23 +203,38 @@
               <textarea name="address" required maxlength="250" rows="3" placeholder="Alamat lengkap cabang"></textarea>
             </label>
             <div class="form-actions">
-              <button id="branch-submit" class="button primary" type="submit">Tambah cabang</button>
+              <button id="branch-submit" class="button primary" type="submit">Simpan cabang</button>
+              <button type="button" class="button secondary" data-go-page="branches">Batal</button>
             </div>
           </form>
-          <p id="branch-error" class="error"></p>
+          <p id="branch-add-error" class="error"></p>
         </article>
+      </section>
+
+      <section id="page-branch-edit" class="page hidden">
+        <div class="page-back">
+          <button type="button" class="button ghost compact" data-go-page="branches">← Kembali ke Daftar cabang</button>
+        </div>
         <article class="card">
-          <div class="card-heading">
-            <h3>Daftar cabang</h3>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr><th>Nama laundry</th><th>Cabang</th><th>Alamat</th></tr>
-              </thead>
-              <tbody id="branch-list"></tbody>
-            </table>
-          </div>
+          <h3>Edit cabang</h3>
+          <p class="card-subtitle">Perbarui nama laundry, nama cabang, atau alamat cabang.</p>
+          <form id="branch-edit-form" class="form-grid">
+            <input type="hidden" name="branch_id" id="edit-branch-id">
+            <label class="form-span-full">Nama laundry
+              <input name="laundry_name" id="edit-branch-laundry-name" required maxlength="80">
+            </label>
+            <label class="form-span-full">Nama cabang
+              <input name="branch_name" id="edit-branch-name" required maxlength="80">
+            </label>
+            <label class="form-span-full">Alamat cabang
+              <textarea name="address" id="edit-branch-address" required maxlength="250" rows="3"></textarea>
+            </label>
+            <div class="form-actions">
+              <button id="branch-edit-submit" class="button primary" type="submit">Simpan perubahan</button>
+              <button type="button" class="button secondary" data-go-page="branches">Batal</button>
+            </div>
+          </form>
+          <p id="branch-edit-error" class="error"></p>
         </article>
       </section>
 
@@ -342,6 +378,18 @@
       <div class="modal-actions">
         <button id="confirm-cancel" class="button secondary" type="button">Batal</button>
         <button id="confirm-ok" class="button primary" type="button">Ya, lanjutkan</button>
+      </div>
+    </section>
+  </div>
+
+  <div id="laundry-scope-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="laundry-scope-title">
+    <section class="modal-card">
+      <h3 id="laundry-scope-title">Ubah nama laundry?</h3>
+      <p id="laundry-scope-message"></p>
+      <div class="modal-actions stacked">
+        <button id="scope-all" class="button primary" type="button">Ubah semua cabang</button>
+        <button id="scope-single" class="button secondary" type="button">Hanya cabang ini</button>
+        <button id="scope-cancel" class="button ghost" type="button">Batal</button>
       </div>
     </section>
   </div>

@@ -984,6 +984,11 @@ th {
   margin-top: 4px;
 }
 
+.modal-actions.stacked {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
 /* Toast Notification */
 .toast {
   position: fixed;
