@@ -391,7 +391,8 @@
               <button type="button" id="report-period-trigger" class="select-trigger">Hari</button>
             </label>
             <label id="report-date-label">Tanggal
-              <input id="report-date" type="date">
+              <input type="hidden" id="report-date">
+              <button type="button" id="report-date-trigger" class="select-trigger">Pilih tanggal</button>
             </label>
           </div>
           <div class="form-actions">
@@ -465,6 +466,25 @@
         <button id="branch-picker-close" class="picker-close" type="button" aria-label="Tutup">×</button>
       </div>
       <div id="branch-picker-list" class="picker-list"></div>
+    </section>
+  </div>
+
+  <div id="date-picker-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="date-picker-title">
+    <section class="modal-card picker-modal-card date-picker-card">
+      <div class="picker-header">
+        <h3 id="date-picker-title">Pilih tanggal</h3>
+        <button id="date-picker-close" class="picker-close" type="button" aria-label="Tutup">×</button>
+      </div>
+      <div class="date-picker-nav">
+        <button id="date-picker-prev" class="date-nav-btn" type="button" aria-label="Sebelumnya">‹</button>
+        <strong id="date-picker-heading"></strong>
+        <button id="date-picker-next" class="date-nav-btn" type="button" aria-label="Berikutnya">›</button>
+      </div>
+      <div id="date-picker-body"></div>
+      <div class="date-picker-footer">
+        <button id="date-picker-today" class="button secondary compact" type="button">Hari ini</button>
+        <button id="date-picker-done" class="button ghost compact" type="button">Tutup</button>
+      </div>
     </section>
   </div>
 

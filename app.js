@@ -1104,24 +1104,208 @@ $("package-list-branch-trigger").addEventListener("click", () => {
   });
 });
 
-function updateDateInput() {
-  const period = $("report-period").value;
-  const input = $("report-date");
-  input.type = period === "week" ? "week" : period === "month" ? "month" : "date";
-  $("report-date-label").firstChild.textContent = period === "week" ? "Minggu" : period === "month" ? "Bulan" : "Tanggal";
-  input.value = period === "month" ? new Date().toISOString().slice(0, 7) : period === "week" ? getCurrentWeek() : new Date().toISOString().slice(0, 10);
+const MONTH_NAMES = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+const WEEKDAY_SHORT = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
+
+let pickerViewYear = new Date().getFullYear();
+let pickerViewMonth = new Date().getMonth();
+
+function pad2(n) {
+  return String(n).padStart(2, "0");
 }
 
-function getCurrentWeek() {
-  const date = new Date();
+function toIsoDate(date) {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+}
+
+function getIsoWeekString(date) {
   const target = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
   const day = target.getUTCDay() || 7;
   target.setUTCDate(target.getUTCDate() + 4 - day);
   const year = target.getUTCFullYear();
   const yearStart = new Date(Date.UTC(year, 0, 1));
   const week = Math.ceil((((target - yearStart) / 86400000) + 1) / 7);
-  return `${year}-W${String(week).padStart(2, "0")}`;
+  return `${year}-W${pad2(week)}`;
 }
+
+function getWeekBoundsFromString(weekStr) {
+  const [year, week] = weekStr.split("-W").map(Number);
+  const jan4 = new Date(year, 0, 4);
+  const monday = new Date(jan4);
+  monday.setDate(jan4.getDate() - ((jan4.getDay() + 6) % 7) + (week - 1) * 7);
+  monday.setHours(0, 0, 0, 0);
+  const sunday = new Date(monday);
+  sunday.setDate(monday.getDate() + 6);
+  return { monday, sunday };
+}
+
+function formatReportDateLabel(period, value) {
+  if (!value) return "Pilih tanggal";
+  if (period === "month") {
+    const [year, month] = value.split("-").map(Number);
+    return `${MONTH_NAMES[month - 1]} ${year}`;
+  }
+  if (period === "week") {
+    const { monday, sunday } = getWeekBoundsFromString(value);
+    const sameYear = monday.getFullYear() === sunday.getFullYear();
+    const startLabel = sameYear
+      ? `${monday.getDate()} ${MONTH_SHORT[monday.getMonth()]}`
+      : `${monday.getDate()} ${MONTH_SHORT[monday.getMonth()]} ${monday.getFullYear()}`;
+    const endLabel = `${sunday.getDate()} ${MONTH_SHORT[sunday.getMonth()]} ${sunday.getFullYear()}`;
+    return `${startLabel} – ${endLabel}`;
+  }
+  const [year, month, day] = value.split("-").map(Number);
+  return `${day} ${MONTH_SHORT[month - 1]} ${year}`;
+}
+
+function setReportDateValue(value) {
+  const period = $("report-period").value;
+  $("report-date").value = value;
+  $("report-date-trigger").textContent = formatReportDateLabel(period, value);
+}
+
+function updateDateInput() {
+  const period = $("report-period").value;
+  $("report-date-label").firstChild.textContent = period === "week" ? "Minggu" : period === "month" ? "Bulan" : "Tanggal";
+  const now = new Date();
+  const value = period === "month"
+    ? `${now.getFullYear()}-${pad2(now.getMonth() + 1)}`
+    : period === "week"
+      ? getCurrentWeek()
+      : toIsoDate(now);
+  setReportDateValue(value);
+}
+
+function getCurrentWeek() {
+  return getIsoWeekString(new Date());
+}
+
+function openDatePicker() {
+  const period = $("report-period").value;
+  const value = $("report-date").value;
+  const now = new Date();
+
+  if (period === "month" && value) {
+    const [y, m] = value.split("-").map(Number);
+    pickerViewYear = y;
+    pickerViewMonth = m - 1;
+  } else if (period === "week" && value) {
+    const { monday } = getWeekBoundsFromString(value);
+    pickerViewYear = monday.getFullYear();
+    pickerViewMonth = monday.getMonth();
+  } else if (period === "day" && value) {
+    const [y, m] = value.split("-").map(Number);
+    pickerViewYear = y;
+    pickerViewMonth = m - 1;
+  } else {
+    pickerViewYear = now.getFullYear();
+    pickerViewMonth = now.getMonth();
+  }
+
+  $("date-picker-title").textContent = period === "week" ? "Pilih minggu" : period === "month" ? "Pilih bulan" : "Pilih tanggal";
+  $("date-picker-today").textContent = period === "week" ? "Minggu ini" : period === "month" ? "Bulan ini" : "Hari ini";
+  renderDatePickerBody();
+  $("date-picker-modal").classList.remove("hidden");
+}
+
+function closeDatePicker() {
+  $("date-picker-modal").classList.add("hidden");
+}
+
+function renderDatePickerBody() {
+  const period = $("report-period").value;
+  const selectedVal = $("report-date").value;
+  const body = $("date-picker-body");
+
+  if (period === "month") {
+    $("date-picker-heading").textContent = String(pickerViewYear);
+    body.innerHTML = `<div class="month-grid">${MONTH_SHORT.map((label, idx) => {
+      const val = `${pickerViewYear}-${pad2(idx + 1)}`;
+      return `<button type="button" class="month-cell ${val === selectedVal ? "selected" : ""}" data-pick-month="${val}">${label}</button>`;
+    }).join("")}</div>`;
+    body.querySelectorAll("[data-pick-month]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        setReportDateValue(btn.dataset.pickMonth);
+        closeDatePicker();
+        loadReport();
+      });
+    });
+    return;
+  }
+
+  $("date-picker-heading").textContent = `${MONTH_NAMES[pickerViewMonth]} ${pickerViewYear}`;
+  const firstDay = new Date(pickerViewYear, pickerViewMonth, 1);
+  const startOffset = (firstDay.getDay() + 6) % 7;
+  const gridStart = new Date(pickerViewYear, pickerViewMonth, 1 - startOffset);
+  const todayIso = toIsoDate(new Date());
+
+  let cells = "";
+  for (let i = 0; i < 42; i++) {
+    const cellDate = new Date(gridStart);
+    cellDate.setDate(gridStart.getDate() + i);
+    const iso = toIsoDate(cellDate);
+    const weekStr = getIsoWeekString(cellDate);
+    const isOutside = cellDate.getMonth() !== pickerViewMonth;
+    const isToday = iso === todayIso;
+    const isSelected = period === "day" && iso === selectedVal;
+    const isInWeek = period === "week" && weekStr === selectedVal;
+    const classes = [
+      "calendar-day",
+      isOutside ? "outside" : "",
+      isToday && !isSelected ? "today" : "",
+      isInWeek ? "in-week" : "",
+      isSelected ? "selected" : ""
+    ].filter(Boolean).join(" ");
+    cells += `<button type="button" class="${classes}" data-pick-date="${iso}" data-pick-week="${weekStr}">${cellDate.getDate()}</button>`;
+  }
+
+  body.innerHTML = `
+    <div class="calendar-weekdays">${WEEKDAY_SHORT.map((d) => `<span>${d}</span>`).join("")}</div>
+    <div class="calendar-grid">${cells}</div>
+  `;
+
+  body.querySelectorAll("[data-pick-date]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      setReportDateValue(period === "week" ? btn.dataset.pickWeek : btn.dataset.pickDate);
+      closeDatePicker();
+      loadReport();
+    });
+  });
+}
+
+$("report-date-trigger").addEventListener("click", openDatePicker);
+$("date-picker-close").addEventListener("click", closeDatePicker);
+$("date-picker-done").addEventListener("click", closeDatePicker);
+$("date-picker-modal").addEventListener("click", (event) => {
+  if (event.target === $("date-picker-modal")) closeDatePicker();
+});
+
+$("date-picker-prev").addEventListener("click", () => {
+  if ($("report-period").value === "month") {
+    pickerViewYear -= 1;
+  } else {
+    pickerViewMonth -= 1;
+    if (pickerViewMonth < 0) { pickerViewMonth = 11; pickerViewYear -= 1; }
+  }
+  renderDatePickerBody();
+});
+
+$("date-picker-next").addEventListener("click", () => {
+  if ($("report-period").value === "month") {
+    pickerViewYear += 1;
+  } else {
+    pickerViewMonth += 1;
+    if (pickerViewMonth > 11) { pickerViewMonth = 0; pickerViewYear += 1; }
+  }
+  renderDatePickerBody();
+});
+
+$("date-picker-today").addEventListener("click", () => {
+  updateDateInput();
+  closeDatePicker();
+  loadReport();
+});
 
 function rangeForPeriod() {
   const period = $("report-period").value;
@@ -1136,10 +1320,7 @@ function rangeForPeriod() {
     const [year, month] = value.split("-").map(Number);
     return [new Date(year, month - 1, 1).toISOString(), new Date(year, month, 1).toISOString()];
   }
-  const [year, week] = value.split("-W").map(Number);
-  const jan4 = new Date(year, 0, 4);
-  const monday = new Date(jan4);
-  monday.setDate(jan4.getDate() - ((jan4.getDay() + 6) % 7) + (week - 1) * 7);
+  const { monday } = getWeekBoundsFromString(value);
   const end = new Date(monday);
   end.setDate(end.getDate() + 7);
   return [monday.toISOString(), end.toISOString()];
@@ -1185,7 +1366,6 @@ $("report-period-trigger").addEventListener("click", () => {
   });
 });
 
-$("report-date").addEventListener("change", loadReport);
 $("load-report").addEventListener("click", loadReport);
 
 async function loadReport() {
