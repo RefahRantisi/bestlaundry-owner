@@ -1,5 +1,5 @@
 const config = window.BESTLAUNDRY_CONFIG;
-const supabase = window.supabase.createClient(config.SUPABASE_URL, config.SUPABASE_ANON_KEY);
+const supabaseClient = window.supabase.createClient(config.SUPABASE_URL, config.SUPABASE_ANON_KEY);
 let owner = null;
 let packages = [];
 let reportRows = [];
@@ -11,13 +11,13 @@ const rupiah = (value) => new Intl.NumberFormat("id-ID", {style:"currency", curr
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#039;" }[char]));
 
 async function init() {
-  const {data:{session}} = await supabase.auth.getSession();
+  const {data:{session}} = await supabaseClient.auth.getSession();
   if (!session) return showLogin();
   await loadOwner(session.user);
 }
 
 async function loadOwner(user) {
-  const {data, error} = await supabase.from("owners").select("*").eq("auth_user_id", user.id).maybeSingle();
+  const {data, error} = await supabaseClient.from("owners").select("*").eq("auth_user_id", user.id).maybeSingle();
   if (error) return showAccessError(error.message);
   if (!data) return showAccessError("Akun Google ini belum didaftarkan sebagai pemilik. Jalankan bootstrap owner pada Supabase.");
   owner = data;
@@ -44,10 +44,10 @@ function showAccessError(message) {
 
 $("google-login").addEventListener("click", async () => {
   $("login-error").textContent = "";
-  const {error} = await supabase.auth.signInWithOAuth({provider:"google", options:{redirectTo:config.OWNER_APP_URL}});
+  const {error} = await supabaseClient.auth.signInWithOAuth({provider:"google", options:{redirectTo:config.OWNER_APP_URL}});
   if (error) $("login-error").textContent = error.message;
 });
-$("logout").addEventListener("click", async () => { await supabase.auth.signOut(); location.reload(); });
+$("logout").addEventListener("click", async () => { await supabaseClient.auth.signOut(); location.reload(); });
 
 document.querySelectorAll(".nav-button").forEach((button) => button.addEventListener("click", () => {
   document.querySelectorAll(".nav-button").forEach((item) => item.classList.remove("active"));
@@ -62,9 +62,9 @@ async function loadDashboard() {
   const start = new Date(today.getFullYear(), today.getMonth(), today.getDate()).toISOString();
   const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate()+1).toISOString();
   const [{count:employeeCount},{count:packageCount},{data:todayRows}] = await Promise.all([
-    supabase.from("employees").select("*",{count:"exact",head:true}).eq("owner_id", owner.id).eq("is_active", true),
-    supabase.from("packages").select("*",{count:"exact",head:true}).eq("owner_id", owner.id),
-    supabase.from("transactions").select("total_price").eq("owner_id", owner.id).gte("created_at", start).lt("created_at", tomorrow)
+    supabaseClient.from("employees").select("*",{count:"exact",head:true}).eq("owner_id", owner.id).eq("is_active", true),
+    supabaseClient.from("packages").select("*",{count:"exact",head:true}).eq("owner_id", owner.id),
+    supabaseClient.from("transactions").select("total_price").eq("owner_id", owner.id).gte("created_at", start).lt("created_at", tomorrow)
   ]);
   $("active-employees").textContent = employeeCount || 0;
   $("package-count").textContent = packageCount || 0;
@@ -73,7 +73,7 @@ async function loadDashboard() {
 }
 
 async function loadEmployees() {
-  const {data,error} = await supabase.from("employees").select("*").eq("owner_id", owner.id).order("created_at",{ascending:false});
+  const {data,error} = await supabaseClient.from("employees").select("*").eq("owner_id", owner.id).order("created_at",{ascending:false});
   if (error) return $("employee-error").textContent = error.message;
   $("employee-list").innerHTML = (data || []).map((row) => `<tr><td>${escapeHtml(row.name)}</td><td>${escapeHtml(row.email)}</td><td>${row.is_active ? "Aktif":"Nonaktif"}</td><td><button class="toggle ${row.is_active?"on":"off"}" data-employee="${row.id}" data-active="${row.is_active}">${row.is_active?"Nonaktifkan":"Aktifkan"}</button></td></tr>`).join("") || `<tr><td colspan="4">Belum ada karyawan.</td></tr>`;
   document.querySelectorAll("[data-employee]").forEach((button) => button.addEventListener("click", () => toggleEmployee(button)));
@@ -81,7 +81,7 @@ async function loadEmployees() {
 
 async function toggleEmployee(button) {
   const active = button.dataset.active === "true";
-  const {data:{session}} = await supabase.auth.getSession();
+  const {data:{session}} = await supabaseClient.auth.getSession();
   const response = await fetch(`${config.SUPABASE_URL}/functions/v1/manage-employee`, {
     method:"POST", headers:{Authorization:`Bearer ${session.access_token}`, "Content-Type":"application/json"},
     body:JSON.stringify({action:"set_status", employee_id:button.dataset.employee, is_active:!active})
@@ -95,7 +95,7 @@ $("employee-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   $("employee-error").textContent = "";
   const form = new FormData(event.currentTarget);
-  const {data:{session}} = await supabase.auth.getSession();
+  const {data:{session}} = await supabaseClient.auth.getSession();
   const response = await fetch(`${config.SUPABASE_URL}/functions/v1/manage-employee`, {
     method:"POST", headers:{Authorization:`Bearer ${session.access_token}`, "Content-Type":"application/json"},
     body:JSON.stringify({action:"create", name:form.get("name"), email:form.get("email")})
@@ -110,7 +110,7 @@ $("copy-password").addEventListener("click", async () => { await navigator.clipb
 $("close-password").addEventListener("click", () => $("password-modal").classList.add("hidden"));
 
 async function loadGlobalStatuses() {
-  const {data,error} = await supabase.from("global_statuses").select("*").eq("is_active",true).order("sort_order");
+  const {data,error} = await supabaseClient.from("global_statuses").select("*").eq("is_active",true).order("sort_order");
   if (error) return $("package-error").textContent = error.message;
   const statuses = data || [];
   $("global-status-list").innerHTML = statuses.map((status) => `<button type="button" class="chip ${selectedStatuses.has(status.name)?"selected":""}" data-status="${escapeHtml(status.name)}">${escapeHtml(status.name)}</button>`).join("");
@@ -137,7 +137,7 @@ $("package-form").addEventListener("submit", async (event) => {
   const form = new FormData(event.currentTarget);
   const statuses = [...selectedStatuses, ...customStatuses];
   if (!statuses.length) return $("package-error").textContent = "Pilih atau tambah minimal satu status.";
-  const {data:{session}} = await supabase.auth.getSession();
+  const {data:{session}} = await supabaseClient.auth.getSession();
   const response = await fetch(`${config.SUPABASE_URL}/functions/v1/manage-package`, {
     method:"POST", headers:{Authorization:`Bearer ${session.access_token}`, "Content-Type":"application/json"},
     body:JSON.stringify({name:form.get("name"), price:Number(form.get("price")), duration:Number(form.get("duration")), duration_unit:form.get("duration_unit"), statuses})
@@ -149,7 +149,7 @@ $("package-form").addEventListener("submit", async (event) => {
 });
 
 async function loadPackages() {
-  const {data,error} = await supabase.from("packages").select("*,package_statuses(status_name,sort_order)").eq("owner_id",owner.id).order("created_at",{ascending:false});
+  const {data,error} = await supabaseClient.from("packages").select("*,package_statuses(status_name,sort_order)").eq("owner_id",owner.id).order("created_at",{ascending:false});
   if (error) return $("package-error").textContent = error.message;
   packages = data || [];
   $("package-list").innerHTML = packages.map((row) => `<tr><td>${escapeHtml(row.name)}</td><td>${escapeHtml(row.code)}</td><td>${rupiah(row.price)}</td><td>${row.duration_value} ${row.duration_unit==="hours"?"jam":"hari"}</td><td>${(row.package_statuses||[]).sort((a,b)=>a.sort_order-b.sort_order).map((s)=>escapeHtml(s.status_name)).join(", ")}</td></tr>`).join("") || `<tr><td colspan="5">Belum ada paket.</td></tr>`;
@@ -185,7 +185,7 @@ $("load-report").addEventListener("click", loadReport);
 async function loadReport() {
   if (!$("report-date").value) updateDateInput();
   const [start,end] = rangeForPeriod();
-  let query = supabase.from("transactions").select("*,packages(name,code)").eq("owner_id",owner.id).gte("created_at",start).lt("created_at",end).order("created_at",{ascending:false});
+  let query = supabaseClient.from("transactions").select("*,packages(name,code)").eq("owner_id",owner.id).gte("created_at",start).lt("created_at",end).order("created_at",{ascending:false});
   if ($("report-package").value) query = query.eq("package_id",$("report-package").value);
   const {data,error} = await query;
   if (error) return;
