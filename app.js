@@ -37,8 +37,6 @@ async function loadOwner(user) {
   await loadDashboard();
   await loadBranches();
   await loadEmployees();
-  await loadPackages();
-  await loadGlobalStatuses();
   await loadReport();
 }
 
@@ -157,15 +155,38 @@ async function loadEmployees() {
   document.querySelectorAll("[data-employee]").forEach((button) => button.addEventListener("click", () => toggleEmployee(button)));
 }
 
+async function callEdgeFunction(name, body) {
+  const {data:{session}, error:sessionError} = await supabaseClient.auth.getSession();
+  if (sessionError || !session?.access_token) {
+    return {ok:false, error:"Sesi login berakhir. Silakan login ulang."};
+  }
+  try {
+    const response = await fetch(`${config.SUPABASE_URL}/functions/v1/${name}`, {
+      method:"POST",
+      headers:{
+        Authorization:`Bearer ${session.access_token}`,
+        apikey:config.SUPABASE_ANON_KEY,
+        "Content-Type":"application/json"
+      },
+      body:JSON.stringify(body)
+    });
+    const text = await response.text();
+    let result = {};
+    try { result = text ? JSON.parse(text) : {}; } catch { result = {error: text || `HTTP ${response.status}`}; }
+    if (!response.ok) {
+      return {ok:false, error:result.error || result.message || result.msg || `HTTP ${response.status}`};
+    }
+    return {ok:true, data:result};
+  } catch (err) {
+    return {ok:false, error:`Gagal menghubungi Edge Function "${name}": ${err instanceof Error ? err.message : String(err)}`};
+  }
+}
+
 async function toggleEmployee(button) {
+  $("employee-error").textContent = "";
   const active = button.dataset.active === "true";
-  const {data:{session}} = await supabaseClient.auth.getSession();
-  const response = await fetch(`${config.SUPABASE_URL}/functions/v1/manage-employee`, {
-    method:"POST", headers:{Authorization:`Bearer ${session.access_token}`, "Content-Type":"application/json"},
-    body:JSON.stringify({action:"set_status", employee_id:button.dataset.employee, is_active:!active})
-  });
-  const result = await response.json();
-  if (!response.ok) return $("employee-error").textContent = result.error || "Gagal mengubah status.";
+  const res = await callEdgeFunction("manage-employee", {action:"set_status", employee_id:button.dataset.employee, is_active:!active});
+  if (!res.ok) return $("employee-error").textContent = res.error || "Gagal mengubah status.";
   await loadEmployees(); await loadDashboard();
 }
 
@@ -173,15 +194,9 @@ $("employee-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   $("employee-error").textContent = "";
   const form = new FormData(event.currentTarget);
-  const {data:{session}} = await supabaseClient.auth.getSession();
-  const response = await fetch(`${config.SUPABASE_URL}/functions/v1/manage-employee`, {
-    method:"POST", headers:{Authorization:`Bearer ${session.access_token}`, "Content-Type":"application/json"},
-    body:JSON.stringify({action:"create", name:form.get("name"), email:form.get("email"), branch_id:form.get("branch_id")})
-  });
-
-  const result = await response.json();
-  if (!response.ok) return $("employee-error").textContent = result.error || "Gagal membuat akun.";
-  $("temp-password").textContent = result.temporary_password;
+  const res = await callEdgeFunction("manage-employee", {action:"create", name:form.get("name"), email:form.get("email"), branch_id:form.get("branch_id")});
+  if (!res.ok) return $("employee-error").textContent = res.error || "Gagal membuat akun.";
+  $("temp-password").textContent = res.data.temporary_password;
   $("password-modal").classList.remove("hidden");
   event.currentTarget.reset(); await loadEmployees(); await loadDashboard();
 });
@@ -235,13 +250,8 @@ $("package-form").addEventListener("submit", async (event) => {
   const form = new FormData(event.currentTarget);
   const statuses = [...selectedStatuses, ...customStatuses];
   if (!statuses.length) return $("package-error").textContent = "Pilih atau tambah minimal satu status.";
-  const {data:{session}} = await supabaseClient.auth.getSession();
-  const response = await fetch(`${config.SUPABASE_URL}/functions/v1/manage-package`, {
-    method:"POST", headers:{Authorization:`Bearer ${session.access_token}`, "Content-Type":"application/json"},
-    body:JSON.stringify({branch_id:form.get("branch_id"), name:form.get("name"), price:Number(form.get("price")), duration:Number(form.get("duration")), duration_unit:form.get("duration_unit"), statuses})
-  });
-  const result = await response.json();
-  if (!response.ok) return $("package-error").textContent = result.error || "Gagal membuat paket.";
+  const res = await callEdgeFunction("manage-package", {branch_id:form.get("branch_id"), name:form.get("name"), price:Number(form.get("price")), duration:Number(form.get("duration")), duration_unit:form.get("duration_unit"), statuses});
+  if (!res.ok) return $("package-error").textContent = res.error || "Gagal membuat paket.";
   event.currentTarget.reset(); customStatuses=[];
   await loadGlobalStatuses($("package-branch").value); renderCustomStatuses(); await loadPackages(); await loadDashboard();
 });
