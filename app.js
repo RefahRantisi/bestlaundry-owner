@@ -1,6 +1,8 @@
 const config = window.BESTLAUNDRY_CONFIG;
 const supabaseClient = window.supabase.createClient(config.SUPABASE_URL, config.SUPABASE_ANON_KEY);
 let owner = null;
+let laundry = null;
+let branches = [];
 let packages = [];
 let reportRows = [];
 let selectedStatuses = new Set(["Diterima", "Dicuci", "Disetrika", "Selesai"]);
@@ -22,10 +24,16 @@ async function loadOwner(user) {
   if (!data) return showAccessError("Akun Google ini belum didaftarkan sebagai pemilik. Jalankan bootstrap owner pada Supabase.");
   owner = data;
   $("owner-email").textContent = user.email || data.email;
+  const {data:laundryData,error:laundryError} = await supabaseClient.from("laundries").select("*").eq("owner_id", owner.id).maybeSingle();
+  if (laundryError) return showAccessError(laundryError.message);
+  laundry = laundryData;
+  if (!laundry) return showSetup();
   $("loading").classList.add("hidden");
   $("login-screen").classList.add("hidden");
+  $("setup-screen").classList.add("hidden");
   $("app").classList.remove("hidden");
   await loadDashboard();
+  await loadBranches();
   await loadEmployees();
   await loadPackages();
   await loadGlobalStatuses();
@@ -35,6 +43,12 @@ async function loadOwner(user) {
 function showLogin() {
   $("loading").classList.add("hidden");
   $("login-screen").classList.remove("hidden");
+}
+function showSetup() {
+  $("loading").classList.add("hidden");
+  $("login-screen").classList.add("hidden");
+  $("setup-screen").classList.remove("hidden");
+  $("app").classList.add("hidden");
 }
 function showAccessError(message) {
   $("loading").classList.add("hidden");
@@ -48,6 +62,24 @@ $("google-login").addEventListener("click", async () => {
   if (error) $("login-error").textContent = error.message;
 });
 $("logout").addEventListener("click", async () => { await supabaseClient.auth.signOut(); location.reload(); });
+
+$("laundry-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("setup-error").textContent = "";
+  const form = new FormData(event.currentTarget);
+  const name = String(form.get("laundry_name") || "").trim();
+  const address = String(form.get("address") || "").trim();
+  if (!name || !address) return $("setup-error").textContent = "Nama laundry dan alamat wajib diisi.";
+  const {data:createdLaundry,error:laundryError} = await supabaseClient.from("laundries").insert({owner_id:owner.id,name}).select("id").single();
+  if (laundryError) return $("setup-error").textContent = laundryError.message;
+  const {error:branchError} = await supabaseClient.from("branches").insert({owner_id:owner.id,laundry_id:createdLaundry.id,name:"Pusat",address});
+  if (branchError) {
+    await supabaseClient.from("laundries").delete().eq("id",createdLaundry.id);
+    return $("setup-error").textContent = branchError.message;
+  }
+  const {data:{session}} = await supabaseClient.auth.getSession();
+  await loadOwner(session.user);
+});
 
 document.querySelectorAll(".nav-button").forEach((button) => button.addEventListener("click", () => {
   document.querySelectorAll(".nav-button").forEach((item) => item.classList.remove("active"));
@@ -73,9 +105,9 @@ async function loadDashboard() {
 }
 
 async function loadEmployees() {
-  const {data,error} = await supabaseClient.from("employees").select("*").eq("owner_id", owner.id).order("created_at",{ascending:false});
+  const {data,error} = await supabaseClient.from("employees").select("*,branches(name)").eq("owner_id", owner.id).order("created_at",{ascending:false});
   if (error) return $("employee-error").textContent = error.message;
-  $("employee-list").innerHTML = (data || []).map((row) => `<tr><td>${escapeHtml(row.name)}</td><td>${escapeHtml(row.email)}</td><td>${row.is_active ? "Aktif":"Nonaktif"}</td><td><button class="toggle ${row.is_active?"on":"off"}" data-employee="${row.id}" data-active="${row.is_active}">${row.is_active?"Nonaktifkan":"Aktifkan"}</button></td></tr>`).join("") || `<tr><td colspan="4">Belum ada karyawan.</td></tr>`;
+  $("employee-list").innerHTML = (data || []).map((row) => `<tr><td>${escapeHtml(row.name)}</td><td>${escapeHtml(row.email)}</td><td>${escapeHtml(row.branches?.name || "-")}</td><td>${row.is_active ? "Aktif":"Nonaktif"}</td><td><button class="toggle ${row.is_active?"on":"off"}" data-employee="${row.id}" data-active="${row.is_active}">${row.is_active?"Nonaktifkan":"Aktifkan"}</button></td></tr>`).join("") || `<tr><td colspan="5">Belum ada karyawan.</td></tr>`;
   document.querySelectorAll("[data-employee]").forEach((button) => button.addEventListener("click", () => toggleEmployee(button)));
 }
 
@@ -98,7 +130,28 @@ $("employee-form").addEventListener("submit", async (event) => {
   const {data:{session}} = await supabaseClient.auth.getSession();
   const response = await fetch(`${config.SUPABASE_URL}/functions/v1/manage-employee`, {
     method:"POST", headers:{Authorization:`Bearer ${session.access_token}`, "Content-Type":"application/json"},
-    body:JSON.stringify({action:"create", name:form.get("name"), email:form.get("email")})
+    body:JSON.stringify({action:"create", name:form.get("name"), email:form.get("email"), branch_id:form.get("branch_id")})
+  });
+
+  async function loadBranches() {
+    const {data,error} = await supabaseClient.from("branches").select("*").eq("owner_id",owner.id).order("created_at");
+    if (error) return $("branch-error").textContent = error.message;
+    branches = data || [];
+    $("employee-branch").innerHTML = branches.map((branch) => `<option value="${branch.id}">${escapeHtml(branch.name)}</option>`).join("");
+    $("branch-list").innerHTML = branches.map((branch) => `<tr><td>${escapeHtml(laundry.name)}</td><td>${escapeHtml(branch.name)}</td><td>${escapeHtml(branch.address)}</td></tr>`).join("") || `<tr><td colspan="3">Belum ada cabang.</td></tr>`;
+  }
+
+  $("branch-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    $("branch-error").textContent = "";
+    const form = new FormData(event.currentTarget);
+    const name = String(form.get("branch_name") || "").trim();
+    const address = String(form.get("address") || "").trim();
+    if (!name || !address) return $("branch-error").textContent = "Nama cabang dan alamat wajib diisi.";
+    const {error} = await supabaseClient.from("branches").insert({owner_id:owner.id,laundry_id:laundry.id,name,address});
+    if (error) return $("branch-error").textContent = error.message;
+    event.currentTarget.reset();
+    await loadBranches();
   });
   const result = await response.json();
   if (!response.ok) return $("employee-error").textContent = result.error || "Gagal membuat akun.";
