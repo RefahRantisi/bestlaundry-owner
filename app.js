@@ -9,10 +9,11 @@ let packages = [];
 let allPackages = [];
 let selectedPackageBranch = "";
 let reportRows = [];
-let selectedStatuses = new Set(["Diterima", "Dicuci", "Disetrika", "Selesai"]);
+let selectedStatuses = [];
 let customStatuses = [];
-let editSelectedStatuses = new Set();
+let editSelectedStatuses = [];
 let editCustomStatuses = [];
+let globalStatusCache = { add: [], edit: [] };
 let toastTimer = null;
 
 const $ = (id) => document.getElementById(id);
@@ -729,10 +730,98 @@ $("password-modal").addEventListener("click", (event) => {
   if (event.target === $("password-modal")) $("password-modal").classList.add("hidden");
 });
 
-async function loadGlobalStatuses(branchId, target = "add", preselectedNames = null) {
+function renderGlobalStatusChips(target = "add") {
+  const listEl = $(target === "edit" ? "edit-global-status-list" : "global-status-list");
+  const statuses = globalStatusCache[target] || [];
+  const selectedArr = target === "edit" ? editSelectedStatuses : selectedStatuses;
+  const branchId = $(target === "edit" ? "edit-package-branch" : "package-branch").value;
+
+  if (!statuses.length) {
+    listEl.innerHTML = `<span class="hint">Belum ada status global pada cabang ini.</span>`;
+    return;
+  }
+
+  listEl.innerHTML = statuses.map((status) => {
+    const orderIndex = selectedArr.indexOf(status.name);
+    const isSelected = orderIndex !== -1;
+    return `
+      <button type="button" class="chip ${isSelected ? "selected" : ""}" data-status-id="${status.id}" data-status-name="${escapeHtml(status.name)}" title="Klik untuk pilih/batal, tekan lama untuk hapus">
+        ${isSelected ? `<span class="chip-order">${orderIndex + 1}</span>` : ""}
+        <span>${escapeHtml(status.name)}</span>
+      </button>
+    `;
+  }).join("");
+
+  listEl.querySelectorAll("[data-status-name]").forEach((button) => {
+    const name = button.dataset.statusName;
+    const statusId = button.dataset.statusId;
+    let pressTimer = null;
+    let longPressed = false;
+
+    const startPress = () => {
+      longPressed = false;
+      clearTimeout(pressTimer);
+      pressTimer = setTimeout(async () => {
+        longPressed = true;
+        await confirmDeleteGlobalStatus({ id: statusId, name, branchId, target });
+      }, 550);
+    };
+    const cancelPress = () => clearTimeout(pressTimer);
+
+    button.addEventListener("pointerdown", startPress);
+    button.addEventListener("pointerup", cancelPress);
+    button.addEventListener("pointerleave", cancelPress);
+    button.addEventListener("pointercancel", cancelPress);
+    button.addEventListener("contextmenu", (event) => event.preventDefault());
+
+    button.addEventListener("click", () => {
+      if (longPressed) {
+        longPressed = false;
+        return;
+      }
+      const idx = selectedArr.indexOf(name);
+      if (idx === -1) {
+        selectedArr.push(name);
+      } else {
+        selectedArr.splice(idx, 1);
+      }
+      renderGlobalStatusChips(target);
+      renderCustomStatuses(target);
+    });
+  });
+}
+
+async function confirmDeleteGlobalStatus({ id, name, branchId, target }) {
+  const errorEl = $(target === "edit" ? "package-edit-error" : "package-add-error");
+  errorEl.textContent = "";
+  const confirmed = await showConfirm({
+    title: "Hapus status global?",
+    message: `Status "${name}" akan dihapus dari daftar status global cabang ini.`,
+    confirmText: "Ya, hapus",
+    danger: true
+  });
+  if (!confirmed) return;
+
+  const { error } = await supabaseClient.from("global_statuses").delete().eq("id", id);
+  if (error) {
+    errorEl.textContent = error.message;
+    return;
+  }
+
+  const selectedArr = target === "edit" ? editSelectedStatuses : selectedStatuses;
+  const idx = selectedArr.indexOf(name);
+  if (idx !== -1) selectedArr.splice(idx, 1);
+  globalStatusCache[target] = (globalStatusCache[target] || []).filter((s) => s.id !== id);
+  renderGlobalStatusChips(target);
+  renderCustomStatuses(target);
+  showToast(`Status global "${name}" dihapus.`);
+}
+
+async function loadGlobalStatuses(branchId, target = "add", preselectedOrder = null) {
   const listEl = $(target === "edit" ? "edit-global-status-list" : "global-status-list");
   const errorEl = $(target === "edit" ? "package-edit-error" : "package-add-error");
   if (!branchId) {
+    globalStatusCache[target] = [];
     listEl.innerHTML = "";
     return [];
   }
@@ -742,26 +831,18 @@ async function loadGlobalStatuses(branchId, target = "add", preselectedNames = n
     return [];
   }
   const statuses = data || [];
-  const namesSet = target === "edit" ? editSelectedStatuses : selectedStatuses;
-  namesSet.clear();
-  if (preselectedNames) {
-    statuses.forEach((s) => { if (preselectedNames.has(s.name)) namesSet.add(s.name); });
-  } else {
-    statuses.forEach((s) => namesSet.add(s.name));
+  globalStatusCache[target] = statuses;
+  const globalNameSet = new Set(statuses.map((s) => s.name));
+  const selectedArr = target === "edit" ? editSelectedStatuses : selectedStatuses;
+  selectedArr.length = 0;
+
+  if (Array.isArray(preselectedOrder)) {
+    preselectedOrder.forEach((name) => {
+      if (globalNameSet.has(name) && !selectedArr.includes(name)) selectedArr.push(name);
+    });
   }
 
-  listEl.innerHTML = statuses.map((status) => `
-    <button type="button" class="chip ${namesSet.has(status.name) ? "selected" : ""}" data-status-target="${target}" data-status-name="${escapeHtml(status.name)}">${escapeHtml(status.name)}</button>
-  `).join("") || `<span class="hint">Belum ada status global pada cabang ini.</span>`;
-
-  listEl.querySelectorAll("[data-status-name]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const name = button.dataset.statusName;
-      namesSet.has(name) ? namesSet.delete(name) : namesSet.add(name);
-      button.classList.toggle("selected");
-    });
-  });
-
+  renderGlobalStatusChips(target);
   return statuses.map((s) => s.name);
 }
 
@@ -826,8 +907,7 @@ async function openEditPackage(packageId) {
     .slice()
     .sort((a, b) => a.sort_order - b.sort_order)
     .map((s) => s.status_name);
-  const pkgStatusSet = new Set(pkgStatuses);
-  const globalNames = await loadGlobalStatuses(pkg.branch_id, "edit", pkgStatusSet);
+  const globalNames = await loadGlobalStatuses(pkg.branch_id, "edit", pkgStatuses);
   const globalSet = new Set(globalNames);
   editCustomStatuses = pkgStatuses.filter((name) => !globalSet.has(name));
   renderCustomStatuses("edit");
@@ -848,8 +928,7 @@ async function addGlobalStatus(target = "add") {
     const { error } = await supabaseClient.from("global_statuses").insert({ branch_id: branchId, name, sort_order: 100, is_active: true });
     if (error) return errorEl.textContent = error.message;
     input.value = "";
-    const keepSelected = new Set(target === "edit" ? editSelectedStatuses : selectedStatuses);
-    keepSelected.add(name);
+    const keepSelected = [...(target === "edit" ? editSelectedStatuses : selectedStatuses)];
     await loadGlobalStatuses(branchId, target, keepSelected);
     showToast(`Status global "${name}" ditambahkan.`);
   } finally {
@@ -887,8 +966,14 @@ $("edit-custom-status").addEventListener("keydown", (event) => {
 
 function renderCustomStatuses(target = "add") {
   const list = target === "edit" ? editCustomStatuses : customStatuses;
+  const globalCount = (target === "edit" ? editSelectedStatuses : selectedStatuses).length;
   const container = $(target === "edit" ? "edit-custom-status-list" : "custom-status-list");
-  container.innerHTML = list.map((name, index) => `<button type="button" class="chip selected" data-custom-index="${index}">${escapeHtml(name)} ×</button>`).join("");
+  container.innerHTML = list.map((name, index) => `
+    <button type="button" class="chip selected" data-custom-index="${index}">
+      <span class="chip-order">${globalCount + index + 1}</span>
+      <span>${escapeHtml(name)} ×</span>
+    </button>
+  `).join("");
   container.querySelectorAll("[data-custom-index]").forEach((button) => {
     button.addEventListener("click", () => {
       list.splice(Number(button.dataset.customIndex), 1);
