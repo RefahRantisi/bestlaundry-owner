@@ -4,6 +4,8 @@ let owner = null;
 let laundry = null;
 let branches = [];
 let packages = [];
+let allPackages = [];
+let selectedPackageBranch = "";
 let reportRows = [];
 let selectedStatuses = new Set(["Diterima", "Dicuci", "Disetrika", "Selesai"]);
 let customStatuses = [];
@@ -72,10 +74,16 @@ $("laundry-form").addEventListener("submit", async (event) => {
   if (!name || !address) return $("setup-error").textContent = "Nama laundry dan alamat wajib diisi.";
   const {data:createdLaundry,error:laundryError} = await supabaseClient.from("laundries").insert({owner_id:owner.id,name}).select("id").single();
   if (laundryError) return $("setup-error").textContent = laundryError.message;
-  const {error:branchError} = await supabaseClient.from("branches").insert({owner_id:owner.id,laundry_id:createdLaundry.id,name:"Pusat",address});
+  const {data:createdBranch,error:branchError} = await supabaseClient.from("branches").insert({owner_id:owner.id,laundry_id:createdLaundry.id,name:"Pusat",address}).select("id").single();
   if (branchError) {
     await supabaseClient.from("laundries").delete().eq("id",createdLaundry.id);
     return $("setup-error").textContent = branchError.message;
+  }
+  const {error:statusError} = await createDefaultStatuses(createdBranch.id);
+  if (statusError) {
+    await supabaseClient.from("branches").delete().eq("id",createdBranch.id);
+    await supabaseClient.from("laundries").delete().eq("id",createdLaundry.id);
+    return $("setup-error").textContent = statusError.message;
   }
   const {data:{session}} = await supabaseClient.auth.getSession();
   await loadOwner(session.user);
@@ -102,6 +110,44 @@ async function loadDashboard() {
   $("package-count").textContent = packageCount || 0;
   $("today-transactions").textContent = todayRows?.length || 0;
   $("today-revenue").textContent = rupiah((todayRows || []).reduce((sum,row) => sum + Number(row.total_price || 0),0));
+}
+
+async function loadBranches() {
+  const {data,error} = await supabaseClient.from("branches").select("*").eq("owner_id",owner.id).order("created_at");
+  if (error) return $("branch-error").textContent = error.message;
+  branches = data || [];
+  $("employee-branch").innerHTML = branches.map((branch) => `<option value="${branch.id}">${escapeHtml(branch.name)}</option>`).join("");
+  const branchOptions = branches.map((branch) => `<option value="${branch.id}">${escapeHtml(branch.name)}</option>`).join("");
+  $("package-branch").innerHTML = branchOptions;
+  $("package-list-branch").innerHTML = `<option value="">Semua cabang</option>${branchOptions}`;
+  $("report-branch").innerHTML = `<option value="">Semua cabang</option>${branchOptions}`;
+  $("branch-list").innerHTML = branches.map((branch) => `<tr><td>${escapeHtml(laundry.name)}</td><td>${escapeHtml(branch.name)}</td><td>${escapeHtml(branch.address)}</td></tr>`).join("") || `<tr><td colspan="3">Belum ada cabang.</td></tr>`;
+  await loadGlobalStatuses($("package-branch").value);
+  await loadPackages();
+}
+
+$("branch-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("branch-error").textContent = "";
+  const form = new FormData(event.currentTarget);
+  const name = String(form.get("branch_name") || "").trim();
+  const address = String(form.get("address") || "").trim();
+  if (!name || !address) return $("branch-error").textContent = "Nama cabang dan alamat wajib diisi.";
+  const {data:createdBranch,error} = await supabaseClient.from("branches").insert({owner_id:owner.id,laundry_id:laundry.id,name,address}).select("id").single();
+  if (error) return $("branch-error").textContent = error.message;
+  const {error:statusError} = await createDefaultStatuses(createdBranch.id);
+  if (statusError) {
+    await supabaseClient.from("branches").delete().eq("id",createdBranch.id);
+    return $("branch-error").textContent = statusError.message;
+  }
+  event.currentTarget.reset();
+  await loadBranches();
+});
+
+async function createDefaultStatuses(branchId) {
+  const rows = ["Diterima","Dicuci","Disetrika","Selesai"].map((name,index) => ({branch_id:branchId,name,sort_order:index+1,is_active:true}));
+  const {error} = await supabaseClient.from("global_statuses").insert(rows);
+  return {error};
 }
 
 async function loadEmployees() {
@@ -133,26 +179,6 @@ $("employee-form").addEventListener("submit", async (event) => {
     body:JSON.stringify({action:"create", name:form.get("name"), email:form.get("email"), branch_id:form.get("branch_id")})
   });
 
-  async function loadBranches() {
-    const {data,error} = await supabaseClient.from("branches").select("*").eq("owner_id",owner.id).order("created_at");
-    if (error) return $("branch-error").textContent = error.message;
-    branches = data || [];
-    $("employee-branch").innerHTML = branches.map((branch) => `<option value="${branch.id}">${escapeHtml(branch.name)}</option>`).join("");
-    $("branch-list").innerHTML = branches.map((branch) => `<tr><td>${escapeHtml(laundry.name)}</td><td>${escapeHtml(branch.name)}</td><td>${escapeHtml(branch.address)}</td></tr>`).join("") || `<tr><td colspan="3">Belum ada cabang.</td></tr>`;
-  }
-
-  $("branch-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    $("branch-error").textContent = "";
-    const form = new FormData(event.currentTarget);
-    const name = String(form.get("branch_name") || "").trim();
-    const address = String(form.get("address") || "").trim();
-    if (!name || !address) return $("branch-error").textContent = "Nama cabang dan alamat wajib diisi.";
-    const {error} = await supabaseClient.from("branches").insert({owner_id:owner.id,laundry_id:laundry.id,name,address});
-    if (error) return $("branch-error").textContent = error.message;
-    event.currentTarget.reset();
-    await loadBranches();
-  });
   const result = await response.json();
   if (!response.ok) return $("employee-error").textContent = result.error || "Gagal membuat akun.";
   $("temp-password").textContent = result.temporary_password;
@@ -162,10 +188,12 @@ $("employee-form").addEventListener("submit", async (event) => {
 $("copy-password").addEventListener("click", async () => { await navigator.clipboard.writeText($("temp-password").textContent); });
 $("close-password").addEventListener("click", () => $("password-modal").classList.add("hidden"));
 
-async function loadGlobalStatuses() {
-  const {data,error} = await supabaseClient.from("global_statuses").select("*").eq("is_active",true).order("sort_order");
+async function loadGlobalStatuses(branchId) {
+  if (!branchId) return;
+  const {data,error} = await supabaseClient.from("global_statuses").select("*").eq("branch_id",branchId).eq("is_active",true).order("sort_order");
   if (error) return $("package-error").textContent = error.message;
   const statuses = data || [];
+  selectedStatuses = new Set(statuses.map((status) => status.name));
   $("global-status-list").innerHTML = statuses.map((status) => `<button type="button" class="chip ${selectedStatuses.has(status.name)?"selected":""}" data-status="${escapeHtml(status.name)}">${escapeHtml(status.name)}</button>`).join("");
   document.querySelectorAll("[data-status]").forEach((button) => button.addEventListener("click", () => {
     const name = button.dataset.status;
@@ -173,6 +201,23 @@ async function loadGlobalStatuses() {
     button.classList.toggle("selected");
   }));
 }
+
+$("package-branch").addEventListener("change", async () => {
+  customStatuses = [];
+  renderCustomStatuses();
+  await loadGlobalStatuses($("package-branch").value);
+});
+
+$("add-global-status").addEventListener("click", async () => {
+  const input = $("global-status-name");
+  const name = input.value.trim();
+  const branchId = $("package-branch").value;
+  if (!name || !branchId) return;
+  const {error} = await supabaseClient.from("global_statuses").insert({branch_id:branchId,name,sort_order:100,is_active:true});
+  if (error) return $("package-error").textContent = error.message;
+  input.value = "";
+  await loadGlobalStatuses(branchId);
+});
 
 $("add-custom-status").addEventListener("click", () => {
   const input = $("custom-status");
@@ -193,21 +238,32 @@ $("package-form").addEventListener("submit", async (event) => {
   const {data:{session}} = await supabaseClient.auth.getSession();
   const response = await fetch(`${config.SUPABASE_URL}/functions/v1/manage-package`, {
     method:"POST", headers:{Authorization:`Bearer ${session.access_token}`, "Content-Type":"application/json"},
-    body:JSON.stringify({name:form.get("name"), price:Number(form.get("price")), duration:Number(form.get("duration")), duration_unit:form.get("duration_unit"), statuses})
+    body:JSON.stringify({branch_id:form.get("branch_id"), name:form.get("name"), price:Number(form.get("price")), duration:Number(form.get("duration")), duration_unit:form.get("duration_unit"), statuses})
   });
   const result = await response.json();
   if (!response.ok) return $("package-error").textContent = result.error || "Gagal membuat paket.";
-  event.currentTarget.reset(); selectedStatuses = new Set(["Diterima","Dicuci","Disetrika","Selesai"]); customStatuses=[];
-  await loadGlobalStatuses(); renderCustomStatuses(); await loadPackages(); await loadDashboard();
+  event.currentTarget.reset(); customStatuses=[];
+  await loadGlobalStatuses($("package-branch").value); renderCustomStatuses(); await loadPackages(); await loadDashboard();
 });
 
 async function loadPackages() {
-  const {data,error} = await supabaseClient.from("packages").select("*,package_statuses(status_name,sort_order)").eq("owner_id",owner.id).order("created_at",{ascending:false});
+  let query = supabaseClient.from("packages").select("*,branches(name),package_statuses(status_name,sort_order)").eq("owner_id",owner.id).not("branch_id","is",null).order("created_at",{ascending:false});
+  if (selectedPackageBranch) query = query.eq("branch_id",selectedPackageBranch);
+  const {data,error} = await query;
   if (error) return $("package-error").textContent = error.message;
   packages = data || [];
-  $("package-list").innerHTML = packages.map((row) => `<tr><td>${escapeHtml(row.name)}</td><td>${escapeHtml(row.code)}</td><td>${rupiah(row.price)}</td><td>${row.duration_value} ${row.duration_unit==="hours"?"jam":"hari"}</td><td>${(row.package_statuses||[]).sort((a,b)=>a.sort_order-b.sort_order).map((s)=>escapeHtml(s.status_name)).join(", ")}</td></tr>`).join("") || `<tr><td colspan="5">Belum ada paket.</td></tr>`;
-  $("report-package").innerHTML = `<option value="">Semua paket</option>` + packages.map((row) => `<option value="${row.id}">${escapeHtml(row.name)} (${escapeHtml(row.code)})</option>`).join("");
+  $("package-list").innerHTML = packages.map((row) => `<tr><td>${escapeHtml(row.branches?.name||"-")}</td><td>${escapeHtml(row.name)}</td><td>${escapeHtml(row.code)}</td><td>${rupiah(row.price)}</td><td>${row.duration_value} ${row.duration_unit==="hours"?"jam":"hari"}</td><td>${(row.package_statuses||[]).sort((a,b)=>a.sort_order-b.sort_order).map((s)=>escapeHtml(s.status_name)).join(", ")}</td></tr>`).join("") || `<tr><td colspan="6">Belum ada paket pada cabang ini.</td></tr>`;
+  const {data:allData} = await supabaseClient.from("packages").select("id,name,code,branch_id").eq("owner_id",owner.id).not("branch_id","is",null).order("name");
+  allPackages = allData || [];
+  const branchId = $("report-branch").value;
+  const filtered = allPackages.filter((row) => !branchId || row.branch_id === branchId);
+  $("report-package").innerHTML = `<option value="">Semua paket</option>` + filtered.map((row) => `<option value="${row.id}">${escapeHtml(row.name)} (${escapeHtml(row.code)})</option>`).join("");
 }
+
+$("package-list-branch").addEventListener("change", async () => {
+  selectedPackageBranch = $("package-list-branch").value;
+  await loadPackages();
+});
 
 function updateDateInput() {
   const period = $("report-period").value;
@@ -234,11 +290,17 @@ function rangeForPeriod() {
 }
 
 $("report-period").addEventListener("change", updateDateInput);
+$("report-branch").addEventListener("change", () => {
+  const branchId = $("report-branch").value;
+  const filtered = allPackages.filter((row) => !branchId || row.branch_id === branchId);
+  $("report-package").innerHTML = `<option value="">Semua paket</option>` + filtered.map((row) => `<option value="${row.id}">${escapeHtml(row.name)} (${escapeHtml(row.code)})</option>`).join("");
+});
 $("load-report").addEventListener("click", loadReport);
 async function loadReport() {
   if (!$("report-date").value) updateDateInput();
   const [start,end] = rangeForPeriod();
-  let query = supabaseClient.from("transactions").select("*,packages(name,code)").eq("owner_id",owner.id).gte("created_at",start).lt("created_at",end).order("created_at",{ascending:false});
+  let query = supabaseClient.from("transactions").select("*,branches(name),packages(name,code)").eq("owner_id",owner.id).gte("created_at",start).lt("created_at",end).order("created_at",{ascending:false});
+  if ($("report-branch").value) query = query.eq("branch_id",$("report-branch").value);
   if ($("report-package").value) query = query.eq("package_id",$("report-package").value);
   const {data,error} = await query;
   if (error) return;
@@ -246,12 +308,12 @@ async function loadReport() {
   $("report-transactions").textContent = reportRows.length;
   $("report-revenue").textContent = rupiah(reportRows.reduce((sum,row)=>sum+Number(row.total_price||0),0));
   $("report-items").textContent = reportRows.reduce((sum,row)=>sum+Number(row.item_count||0),0);
-  $("report-list").innerHTML = reportRows.map((row)=>`<tr><td>${new Date(row.created_at).toLocaleString("id-ID")}</td><td>${escapeHtml(row.packages?.name||"-")}</td><td>${escapeHtml(row.packages?.code||"-")}</td><td>${row.item_count}</td><td>${rupiah(row.total_price)}</td><td>${escapeHtml(row.status)}</td></tr>`).join("") || `<tr><td colspan="6">Tidak ada transaksi pada periode ini.</td></tr>`;
+  $("report-list").innerHTML = reportRows.map((row)=>`<tr><td>${new Date(row.created_at).toLocaleString("id-ID")}</td><td>${escapeHtml(row.branches?.name||"-")}</td><td>${escapeHtml(row.packages?.name||"-")}</td><td>${escapeHtml(row.packages?.code||"-")}</td><td>${row.item_count}</td><td>${rupiah(row.total_price)}</td><td>${escapeHtml(row.status)}</td></tr>`).join("") || `<tr><td colspan="7">Tidak ada transaksi pada periode ini.</td></tr>`;
 }
 
 $("export-excel").addEventListener("click", () => {
   if (!reportRows.length) return;
-  const rows = reportRows.map((row)=>({Tanggal:new Date(row.created_at).toLocaleString("id-ID"),Paket:row.packages?.name||"",Kode:row.packages?.code||"",Item:Number(row.item_count||0),Pendapatan:Number(row.total_price||0),Status:row.status||""}));
+  const rows = reportRows.map((row)=>({Tanggal:new Date(row.created_at).toLocaleString("id-ID"),Cabang:row.branches?.name||"",Paket:row.packages?.name||"",Kode:row.packages?.code||"",Item:Number(row.item_count||0),Pendapatan:Number(row.total_price||0),Status:row.status||""}));
   const summary = [{Jumlah_transaksi:reportRows.length,Pendapatan:reportRows.reduce((sum,row)=>sum+Number(row.total_price||0),0),Jumlah_item:reportRows.reduce((sum,row)=>sum+Number(row.item_count||0),0)}];
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook,XLSX.utils.json_to_sheet(summary),"Ringkasan");
