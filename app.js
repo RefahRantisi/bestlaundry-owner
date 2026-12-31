@@ -11,6 +11,8 @@ let selectedPackageBranch = "";
 let reportRows = [];
 let selectedStatuses = new Set(["Diterima", "Dicuci", "Disetrika", "Selesai"]);
 let customStatuses = [];
+let editSelectedStatuses = new Set();
+let editCustomStatuses = [];
 let toastTimer = null;
 
 const $ = (id) => document.getElementById(id);
@@ -26,6 +28,8 @@ const PAGE_TITLES = {
   "branch-add": "Tambah Cabang",
   "branch-edit": "Edit Cabang",
   packages: "Paket Laundry",
+  "package-add": "Tambah Paket",
+  "package-edit": "Edit Paket",
   reports: "Laporan"
 };
 
@@ -33,7 +37,9 @@ const NAV_OWNER = {
   "employee-add": "employees",
   "employee-edit": "employees",
   "branch-add": "branches",
-  "branch-edit": "branches"
+  "branch-edit": "branches",
+  "package-add": "packages",
+  "package-edit": "packages"
 };
 
 const EYE_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
@@ -263,6 +269,7 @@ function updateBranchPrerequisiteUI() {
   $("employee-branch-notice").classList.toggle("hidden", !noBranches);
   $("package-branch-notice").classList.toggle("hidden", !noBranches);
   $("open-employee-add").disabled = noBranches;
+  $("open-package-add").disabled = noBranches;
   $("employee-submit").disabled = noBranches;
   $("package-submit").disabled = noBranches;
 }
@@ -276,20 +283,17 @@ async function loadBranches() {
   const prevEmpBranch = $("employee-branch").value;
   const prevEditEmpBranch = $("edit-employee-branch").value;
   const prevPkgBranch = $("package-branch").value;
+  const prevEditPkgBranch = $("edit-package-branch").value;
   const prevPkgListBranch = $("package-list-branch").value;
   const prevReportBranch = $("report-branch").value;
-
-  const branchOptions = branches.map((branch) => `<option value="${branch.id}">${escapeHtml(branch.name)}</option>`).join("");
-  $("package-branch").innerHTML = branchOptions;
-  $("package-list-branch").innerHTML = `<option value="">Semua cabang</option>${branchOptions}`;
-  $("report-branch").innerHTML = `<option value="">Semua cabang</option>${branchOptions}`;
 
   const defaultBranchId = branches[0]?.id || "";
   setBranchFieldValue("employee-branch", "employee-branch-trigger", branches.some((b) => b.id === prevEmpBranch) ? prevEmpBranch : defaultBranchId);
   setBranchFieldValue("edit-employee-branch", "edit-employee-branch-trigger", branches.some((b) => b.id === prevEditEmpBranch) ? prevEditEmpBranch : defaultBranchId);
-  if (prevPkgBranch && branches.some((b) => b.id === prevPkgBranch)) $("package-branch").value = prevPkgBranch;
-  if (prevPkgListBranch && branches.some((b) => b.id === prevPkgListBranch)) $("package-list-branch").value = prevPkgListBranch;
-  if (prevReportBranch && branches.some((b) => b.id === prevReportBranch)) $("report-branch").value = prevReportBranch;
+  setBranchFieldValue("package-branch", "package-branch-trigger", branches.some((b) => b.id === prevPkgBranch) ? prevPkgBranch : defaultBranchId);
+  setBranchFieldValue("edit-package-branch", "edit-package-branch-trigger", branches.some((b) => b.id === prevEditPkgBranch) ? prevEditPkgBranch : defaultBranchId);
+  setBranchFilterValue("package-list-branch", "package-list-branch-trigger", branches.some((b) => b.id === prevPkgListBranch) ? prevPkgListBranch : "");
+  setBranchFilterValue("report-branch", "report-branch-trigger", branches.some((b) => b.id === prevReportBranch) ? prevReportBranch : "");
 
   $("branch-list").innerHTML = branches.map((branch) => {
     const displayLaundryName = branch.laundry_name || laundry.name;
@@ -483,44 +487,79 @@ async function loadEmployees() {
   });
 }
 
-function setBranchFieldValue(inputId, triggerId, branchId) {
+const DURATION_UNIT_OPTIONS = [
+  { value: "hours", label: "Jam" },
+  { value: "days", label: "Hari" }
+];
+
+const PERIOD_OPTIONS = [
+  { value: "day", label: "Hari" },
+  { value: "week", label: "Minggu" },
+  { value: "month", label: "Bulan" }
+];
+
+function setOptionFieldValue(inputId, triggerId, options, value, placeholder = "Pilih") {
   const input = $(inputId);
   const trigger = $(triggerId);
-  const branch = branches.find((item) => item.id === branchId);
-  input.value = branch ? branch.id : "";
-  if (branch) {
-    trigger.textContent = branch.name;
+  const match = options.find((item) => item.value === value);
+  input.value = match ? match.value : "";
+  if (match) {
+    trigger.textContent = match.label;
     trigger.classList.remove("placeholder");
   } else {
-    trigger.textContent = "Pilih cabang";
+    trigger.textContent = placeholder;
     trigger.classList.add("placeholder");
   }
 }
 
-function openBranchPicker(inputId, triggerId) {
-  const currentId = $(inputId).value;
+function setBranchFieldValue(inputId, triggerId, branchId) {
+  const branchOptions = branches.map((b) => ({ value: b.id, label: b.name, sublabel: b.address || "" }));
+  setOptionFieldValue(inputId, triggerId, branchOptions, branchId, "Pilih cabang");
+}
+
+function setBranchFilterValue(inputId, triggerId, branchId) {
+  const branchOptions = [{ value: "", label: "Semua cabang" }, ...branches.map((b) => ({ value: b.id, label: b.name, sublabel: b.address || "" }))];
+  setOptionFieldValue(inputId, triggerId, branchOptions, branchId, "Semua cabang");
+}
+
+function openOptionPicker({ title, options, selectedValue, onSelect }) {
+  $("branch-picker-title").textContent = title;
   const list = $("branch-picker-list");
-  list.innerHTML = branches.map((branch) => {
-    const selected = branch.id === currentId;
+  list.innerHTML = options.map((opt) => {
+    const selected = opt.value === selectedValue;
     return `
-      <button type="button" class="picker-option ${selected ? "selected" : ""}" data-pick-branch="${branch.id}">
+      <button type="button" class="picker-option ${selected ? "selected" : ""}" data-pick-value="${escapeHtml(opt.value)}">
         <span class="picker-option-info">
-          <span class="picker-option-name">${escapeHtml(branch.name)}</span>
-          <span class="picker-option-address">${escapeHtml(branch.address || "")}</span>
+          <span class="picker-option-name">${escapeHtml(opt.label)}</span>
+          ${opt.sublabel ? `<span class="picker-option-address">${escapeHtml(opt.sublabel)}</span>` : ""}
         </span>
         ${selected ? `<span class="picker-option-check">✓</span>` : ""}
       </button>
     `;
-  }).join("") || `<p class="hint">Belum ada cabang.</p>`;
+  }).join("") || `<p class="hint">Belum ada pilihan tersedia.</p>`;
 
-  list.querySelectorAll("[data-pick-branch]").forEach((option) => {
-    option.addEventListener("click", () => {
-      setBranchFieldValue(inputId, triggerId, option.dataset.pickBranch);
+  list.querySelectorAll("[data-pick-value]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const value = button.dataset.pickValue;
       $("branch-picker-modal").classList.add("hidden");
+      onSelect(value);
     });
   });
 
   $("branch-picker-modal").classList.remove("hidden");
+}
+
+function openBranchPicker(inputId, triggerId, onChange) {
+  const options = branches.map((branch) => ({ value: branch.id, label: branch.name, sublabel: branch.address || "" }));
+  openOptionPicker({
+    title: "Pilih cabang",
+    options,
+    selectedValue: $(inputId).value,
+    onSelect: (value) => {
+      setBranchFieldValue(inputId, triggerId, value);
+      if (onChange) onChange(value);
+    }
+  });
 }
 
 $("employee-branch-trigger").addEventListener("click", () => openBranchPicker("employee-branch", "employee-branch-trigger"));
@@ -690,100 +729,190 @@ $("password-modal").addEventListener("click", (event) => {
   if (event.target === $("password-modal")) $("password-modal").classList.add("hidden");
 });
 
-async function loadGlobalStatuses(branchId) {
+async function loadGlobalStatuses(branchId, target = "add", preselectedNames = null) {
+  const listEl = $(target === "edit" ? "edit-global-status-list" : "global-status-list");
+  const errorEl = $(target === "edit" ? "package-edit-error" : "package-add-error");
   if (!branchId) {
-    $("global-status-list").innerHTML = "";
-    return;
+    listEl.innerHTML = "";
+    return [];
   }
   const { data, error } = await supabaseClient.from("global_statuses").select("*").eq("branch_id", branchId).eq("is_active", true).order("sort_order");
-  if (error) return $("package-error").textContent = error.message;
+  if (error) {
+    errorEl.textContent = error.message;
+    return [];
+  }
   const statuses = data || [];
-  selectedStatuses = new Set(statuses.map((status) => status.name));
-  $("global-status-list").innerHTML = statuses.map((status) => `<button type="button" class="chip ${selectedStatuses.has(status.name) ? "selected" : ""}" data-status="${escapeHtml(status.name)}">${escapeHtml(status.name)}</button>`).join("") || `<span class="hint">Belum ada status global pada cabang ini.</span>`;
-  document.querySelectorAll("[data-status]").forEach((button) => {
+  const namesSet = target === "edit" ? editSelectedStatuses : selectedStatuses;
+  namesSet.clear();
+  if (preselectedNames) {
+    statuses.forEach((s) => { if (preselectedNames.has(s.name)) namesSet.add(s.name); });
+  } else {
+    statuses.forEach((s) => namesSet.add(s.name));
+  }
+
+  listEl.innerHTML = statuses.map((status) => `
+    <button type="button" class="chip ${namesSet.has(status.name) ? "selected" : ""}" data-status-target="${target}" data-status-name="${escapeHtml(status.name)}">${escapeHtml(status.name)}</button>
+  `).join("") || `<span class="hint">Belum ada status global pada cabang ini.</span>`;
+
+  listEl.querySelectorAll("[data-status-name]").forEach((button) => {
     button.addEventListener("click", () => {
-      const name = button.dataset.status;
-      selectedStatuses.has(name) ? selectedStatuses.delete(name) : selectedStatuses.add(name);
+      const name = button.dataset.statusName;
+      namesSet.has(name) ? namesSet.delete(name) : namesSet.add(name);
       button.classList.toggle("selected");
     });
   });
+
+  return statuses.map((s) => s.name);
 }
 
-$("package-branch").addEventListener("change", async () => {
+$("open-package-add").addEventListener("click", async () => {
+  $("package-add-error").textContent = "";
+  $("package-form").reset();
+  const branchId = branches[0]?.id || "";
+  setBranchFieldValue("package-branch", "package-branch-trigger", branchId);
+  setOptionFieldValue("package-duration-unit", "package-duration-unit-trigger", DURATION_UNIT_OPTIONS, "hours");
   customStatuses = [];
-  renderCustomStatuses();
-  await loadGlobalStatuses($("package-branch").value);
+  renderCustomStatuses("add");
+  await loadGlobalStatuses(branchId, "add");
+  navigateTo("package-add");
 });
 
-async function addGlobalStatus() {
-  $("package-error").textContent = "";
-  const input = $("global-status-name");
-  const button = $("add-global-status");
+$("package-branch-trigger").addEventListener("click", () => {
+  openBranchPicker("package-branch", "package-branch-trigger", async (branchId) => {
+    customStatuses = [];
+    renderCustomStatuses("add");
+    await loadGlobalStatuses(branchId, "add");
+  });
+});
+
+$("edit-package-branch-trigger").addEventListener("click", () => {
+  openBranchPicker("edit-package-branch", "edit-package-branch-trigger", async (branchId) => {
+    editCustomStatuses = [];
+    renderCustomStatuses("edit");
+    await loadGlobalStatuses(branchId, "edit");
+  });
+});
+
+$("package-duration-unit-trigger").addEventListener("click", () => {
+  openOptionPicker({
+    title: "Pilih satuan durasi",
+    options: DURATION_UNIT_OPTIONS,
+    selectedValue: $("package-duration-unit").value,
+    onSelect: (value) => setOptionFieldValue("package-duration-unit", "package-duration-unit-trigger", DURATION_UNIT_OPTIONS, value)
+  });
+});
+
+$("edit-package-duration-unit-trigger").addEventListener("click", () => {
+  openOptionPicker({
+    title: "Pilih satuan durasi",
+    options: DURATION_UNIT_OPTIONS,
+    selectedValue: $("edit-package-duration-unit").value,
+    onSelect: (value) => setOptionFieldValue("edit-package-duration-unit", "edit-package-duration-unit-trigger", DURATION_UNIT_OPTIONS, value)
+  });
+});
+
+async function openEditPackage(packageId) {
+  const pkg = packages.find((item) => item.id === packageId);
+  if (!pkg) return;
+  $("package-edit-error").textContent = "";
+  $("edit-package-id").value = pkg.id;
+  setBranchFieldValue("edit-package-branch", "edit-package-branch-trigger", pkg.branch_id || "");
+  $("edit-package-name").value = pkg.name || "";
+  $("edit-package-price").value = Number(pkg.price || 0);
+  $("edit-package-duration").value = Number(pkg.duration_value || 1);
+  setOptionFieldValue("edit-package-duration-unit", "edit-package-duration-unit-trigger", DURATION_UNIT_OPTIONS, pkg.duration_unit || "hours");
+
+  const pkgStatuses = (pkg.package_statuses || [])
+    .slice()
+    .sort((a, b) => a.sort_order - b.sort_order)
+    .map((s) => s.status_name);
+  const pkgStatusSet = new Set(pkgStatuses);
+  const globalNames = await loadGlobalStatuses(pkg.branch_id, "edit", pkgStatusSet);
+  const globalSet = new Set(globalNames);
+  editCustomStatuses = pkgStatuses.filter((name) => !globalSet.has(name));
+  renderCustomStatuses("edit");
+  navigateTo("package-edit");
+}
+
+async function addGlobalStatus(target = "add") {
+  const errorEl = $(target === "edit" ? "package-edit-error" : "package-add-error");
+  errorEl.textContent = "";
+  const input = $(target === "edit" ? "edit-global-status-name" : "global-status-name");
+  const button = $(target === "edit" ? "edit-add-global-status" : "add-global-status");
+  const branchId = $(target === "edit" ? "edit-package-branch" : "package-branch").value;
   const name = input.value.trim();
-  const branchId = $("package-branch").value;
   if (!name || !branchId) return;
 
   setBusy(button, true, "Menyimpan...");
   try {
     const { error } = await supabaseClient.from("global_statuses").insert({ branch_id: branchId, name, sort_order: 100, is_active: true });
-    if (error) return $("package-error").textContent = error.message;
+    if (error) return errorEl.textContent = error.message;
     input.value = "";
-    await loadGlobalStatuses(branchId);
+    const keepSelected = new Set(target === "edit" ? editSelectedStatuses : selectedStatuses);
+    keepSelected.add(name);
+    await loadGlobalStatuses(branchId, target, keepSelected);
     showToast(`Status global "${name}" ditambahkan.`);
   } finally {
     setBusy(button, false);
   }
 }
 
-$("add-global-status").addEventListener("click", addGlobalStatus);
+$("add-global-status").addEventListener("click", () => addGlobalStatus("add"));
+$("edit-add-global-status").addEventListener("click", () => addGlobalStatus("edit"));
 $("global-status-name").addEventListener("keydown", (event) => {
-  if (event.key === "Enter") {
-    event.preventDefault();
-    addGlobalStatus();
-  }
+  if (event.key === "Enter") { event.preventDefault(); addGlobalStatus("add"); }
+});
+$("edit-global-status-name").addEventListener("keydown", (event) => {
+  if (event.key === "Enter") { event.preventDefault(); addGlobalStatus("edit"); }
 });
 
-function addCustomStatus() {
-  const input = $("custom-status");
+function addCustomStatus(target = "add") {
+  const input = $(target === "edit" ? "edit-custom-status" : "custom-status");
+  const list = target === "edit" ? editCustomStatuses : customStatuses;
   const name = input.value.trim();
-  if (!name || customStatuses.includes(name)) return;
-  customStatuses.push(name);
+  if (!name || list.includes(name)) return;
+  list.push(name);
   input.value = "";
-  renderCustomStatuses();
+  renderCustomStatuses(target);
 }
 
-$("add-custom-status").addEventListener("click", addCustomStatus);
+$("add-custom-status").addEventListener("click", () => addCustomStatus("add"));
+$("edit-add-custom-status").addEventListener("click", () => addCustomStatus("edit"));
 $("custom-status").addEventListener("keydown", (event) => {
-  if (event.key === "Enter") {
-    event.preventDefault();
-    addCustomStatus();
-  }
+  if (event.key === "Enter") { event.preventDefault(); addCustomStatus("add"); }
+});
+$("edit-custom-status").addEventListener("keydown", (event) => {
+  if (event.key === "Enter") { event.preventDefault(); addCustomStatus("edit"); }
 });
 
-function renderCustomStatuses() {
-  $("custom-status-list").innerHTML = customStatuses.map((name, index) => `<button type="button" class="chip selected" data-custom="${index}">${escapeHtml(name)} ×</button>`).join("");
-  document.querySelectorAll("[data-custom]").forEach((button) => {
+function renderCustomStatuses(target = "add") {
+  const list = target === "edit" ? editCustomStatuses : customStatuses;
+  const container = $(target === "edit" ? "edit-custom-status-list" : "custom-status-list");
+  container.innerHTML = list.map((name, index) => `<button type="button" class="chip selected" data-custom-index="${index}">${escapeHtml(name)} ×</button>`).join("");
+  container.querySelectorAll("[data-custom-index]").forEach((button) => {
     button.addEventListener("click", () => {
-      customStatuses.splice(Number(button.dataset.custom), 1);
-      renderCustomStatuses();
+      list.splice(Number(button.dataset.customIndex), 1);
+      renderCustomStatuses(target);
     });
   });
 }
 
 $("package-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  $("package-error").textContent = "";
+  $("package-add-error").textContent = "";
   const formEl = event.currentTarget;
   const submitButton = $("package-submit");
   const form = new FormData(formEl);
   const branchId = String(form.get("branch_id") || "");
   const name = String(form.get("name") || "").trim();
   const statuses = [...selectedStatuses, ...customStatuses];
-  if (!statuses.length) return $("package-error").textContent = "Pilih atau tambah minimal satu status.";
+  if (!branchId) return $("package-add-error").textContent = "Pilih cabang terlebih dahulu.";
+  if (!statuses.length) return $("package-add-error").textContent = "Pilih atau tambah minimal satu status.";
 
   setBusy(submitButton, true, "Menyimpan...");
   try {
     const res = await callEdgeFunction("manage-package", {
+      action: "create",
       branch_id: branchId,
       name,
       price: Number(form.get("price")),
@@ -791,13 +920,46 @@ $("package-form").addEventListener("submit", async (event) => {
       duration_unit: form.get("duration_unit"),
       statuses
     });
-    if (!res.ok) return $("package-error").textContent = res.error || "Gagal membuat paket.";
+    if (!res.ok) return $("package-add-error").textContent = res.error || "Gagal membuat paket.";
     formEl.reset();
-    $("package-branch").value = branchId;
     customStatuses = [];
-    renderCustomStatuses();
-    await Promise.all([loadGlobalStatuses(branchId), loadPackages(), loadDashboard()]);
+    renderCustomStatuses("add");
+    await Promise.all([loadPackages(), loadDashboard()]);
+    navigateTo("packages");
     showToast(`Paket "${name}" berhasil disimpan.`);
+  } finally {
+    setBusy(submitButton, false);
+  }
+});
+
+$("package-edit-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("package-edit-error").textContent = "";
+  const submitButton = $("package-edit-submit");
+  const form = new FormData(event.currentTarget);
+  const packageId = String(form.get("package_id") || "");
+  const branchId = String(form.get("branch_id") || "");
+  const name = String(form.get("name") || "").trim();
+  const statuses = [...editSelectedStatuses, ...editCustomStatuses];
+  if (!branchId) return $("package-edit-error").textContent = "Pilih cabang terlebih dahulu.";
+  if (!statuses.length) return $("package-edit-error").textContent = "Pilih atau tambah minimal satu status.";
+
+  setBusy(submitButton, true, "Menyimpan...");
+  try {
+    const res = await callEdgeFunction("manage-package", {
+      action: "update",
+      package_id: packageId,
+      branch_id: branchId,
+      name,
+      price: Number(form.get("price")),
+      duration: Number(form.get("duration")),
+      duration_unit: form.get("duration_unit"),
+      statuses
+    });
+    if (!res.ok) return $("package-edit-error").textContent = res.error || "Gagal memperbarui paket.";
+    await Promise.all([loadPackages(), loadDashboard()]);
+    navigateTo("packages");
+    showToast(`Paket "${name}" berhasil diperbarui.`);
   } finally {
     setBusy(submitButton, false);
   }
@@ -817,25 +979,44 @@ async function loadPackages() {
       <td>${rupiah(row.price)}</td>
       <td>${row.duration_value} ${row.duration_unit === "hours" ? "jam" : "hari"}</td>
       <td>${(row.package_statuses || []).sort((a, b) => a.sort_order - b.sort_order).map((s) => escapeHtml(s.status_name)).join(", ")}</td>
+      <td><button type="button" class="button secondary compact" data-edit-package="${row.id}">Edit</button></td>
     </tr>
-  `).join("") || `<tr><td colspan="6" class="empty-cell">Belum ada paket pada cabang ini.</td></tr>`;
+  `).join("") || `<tr><td colspan="7" class="empty-cell">Belum ada paket pada cabang ini.</td></tr>`;
+
+  document.querySelectorAll("[data-edit-package]").forEach((button) => {
+    button.addEventListener("click", () => openEditPackage(button.dataset.editPackage));
+  });
 
   const { data: allData } = await supabaseClient.from("packages").select("id,name,code,branch_id").eq("owner_id", owner.id).not("branch_id", "is", null).order("name");
   allPackages = allData || [];
   refreshReportPackageOptions();
 }
 
-function refreshReportPackageOptions() {
-  const prevValue = $("report-package").value;
+function getReportPackageOptions() {
   const branchId = $("report-branch").value;
   const filtered = allPackages.filter((row) => !branchId || row.branch_id === branchId);
-  $("report-package").innerHTML = `<option value="">Semua paket</option>` + filtered.map((row) => `<option value="${row.id}">${escapeHtml(row.name)} (${escapeHtml(row.code)})</option>`).join("");
-  if (prevValue && filtered.some((row) => row.id === prevValue)) $("report-package").value = prevValue;
+  return [{ value: "", label: "Semua paket" }, ...filtered.map((row) => ({ value: row.id, label: `${row.name} (${row.code})` }))];
 }
 
-$("package-list-branch").addEventListener("change", async () => {
-  selectedPackageBranch = $("package-list-branch").value;
-  await loadPackages();
+function refreshReportPackageOptions() {
+  const prevValue = $("report-package").value;
+  const options = getReportPackageOptions();
+  const valid = options.some((opt) => opt.value === prevValue) ? prevValue : "";
+  setOptionFieldValue("report-package", "report-package-trigger", options, valid, "Semua paket");
+}
+
+$("package-list-branch-trigger").addEventListener("click", () => {
+  const options = [{ value: "", label: "Semua cabang" }, ...branches.map((b) => ({ value: b.id, label: b.name, sublabel: b.address || "" }))];
+  openOptionPicker({
+    title: "Filter cabang",
+    options,
+    selectedValue: $("package-list-branch").value,
+    onSelect: async (value) => {
+      selectedPackageBranch = value;
+      setBranchFilterValue("package-list-branch", "package-list-branch-trigger", value);
+      await loadPackages();
+    }
+  });
 });
 
 function updateDateInput() {
@@ -879,16 +1060,47 @@ function rangeForPeriod() {
   return [monday.toISOString(), end.toISOString()];
 }
 
-$("report-period").addEventListener("change", () => {
-  updateDateInput();
-  loadReport();
+$("report-branch-trigger").addEventListener("click", () => {
+  const options = [{ value: "", label: "Semua cabang" }, ...branches.map((b) => ({ value: b.id, label: b.name, sublabel: b.address || "" }))];
+  openOptionPicker({
+    title: "Filter cabang",
+    options,
+    selectedValue: $("report-branch").value,
+    onSelect: (value) => {
+      setBranchFilterValue("report-branch", "report-branch-trigger", value);
+      refreshReportPackageOptions();
+      loadReport();
+    }
+  });
 });
+
+$("report-package-trigger").addEventListener("click", () => {
+  const options = getReportPackageOptions();
+  openOptionPicker({
+    title: "Filter paket",
+    options,
+    selectedValue: $("report-package").value,
+    onSelect: (value) => {
+      setOptionFieldValue("report-package", "report-package-trigger", options, value, "Semua paket");
+      loadReport();
+    }
+  });
+});
+
+$("report-period-trigger").addEventListener("click", () => {
+  openOptionPicker({
+    title: "Pilih periode",
+    options: PERIOD_OPTIONS,
+    selectedValue: $("report-period").value,
+    onSelect: (value) => {
+      setOptionFieldValue("report-period", "report-period-trigger", PERIOD_OPTIONS, value);
+      updateDateInput();
+      loadReport();
+    }
+  });
+});
+
 $("report-date").addEventListener("change", loadReport);
-$("report-branch").addEventListener("change", () => {
-  refreshReportPackageOptions();
-  loadReport();
-});
-$("report-package").addEventListener("change", loadReport);
 $("load-report").addEventListener("click", loadReport);
 
 async function loadReport() {

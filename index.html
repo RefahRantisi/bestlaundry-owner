@@ -244,11 +244,39 @@
           <button type="button" class="button secondary compact" data-go-page="branches">Tambah cabang</button>
         </div>
         <article class="card">
-          <h3>Buat paket laundry</h3>
+          <div class="card-heading">
+            <h3>Daftar paket</h3>
+            <div class="heading-actions">
+              <div class="inline-filter">
+                <input type="hidden" id="package-list-branch" value="">
+                <button type="button" id="package-list-branch-trigger" class="select-trigger compact-trigger">Semua cabang</button>
+              </div>
+              <button id="open-package-add" type="button" class="button primary compact">Tambah paket</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Cabang</th><th>Nama</th><th>Kode</th><th>Harga</th><th>Durasi</th><th>Status</th><th>Aksi</th></tr>
+              </thead>
+              <tbody id="package-list"></tbody>
+            </table>
+          </div>
+          <p id="package-error" class="error"></p>
+        </article>
+      </section>
+
+      <section id="page-package-add" class="page hidden">
+        <div class="page-back">
+          <button type="button" class="button ghost compact" data-go-page="packages">← Kembali ke Daftar paket</button>
+        </div>
+        <article class="card">
+          <h3>Tambah paket</h3>
           <p class="card-subtitle">Tentukan cabang, harga, estimasi waktu, dan urutan status pengerjaan paket.</p>
           <form id="package-form" class="form-grid">
             <label>Cabang
-              <select name="branch_id" id="package-branch" required></select>
+              <input type="hidden" name="branch_id" id="package-branch">
+              <button type="button" id="package-branch-trigger" class="select-trigger placeholder">Pilih cabang</button>
             </label>
             <label>Nama paket
               <input name="name" required maxlength="80" placeholder="Contoh: Cuci Setrika Reguler">
@@ -260,10 +288,8 @@
               <input name="duration" type="number" min="1" step="1" required placeholder="Contoh: 2">
             </label>
             <label class="form-span-full">Satuan durasi
-              <select name="duration_unit" required>
-                <option value="hours">Jam</option>
-                <option value="days">Hari</option>
-              </select>
+              <input type="hidden" name="duration_unit" id="package-duration-unit" value="hours">
+              <button type="button" id="package-duration-unit-trigger" class="select-trigger">Jam</button>
             </label>
             <div class="status-builder">
               <div class="status-group">
@@ -286,25 +312,64 @@
             </div>
             <div class="form-actions">
               <button id="package-submit" class="button primary" type="submit">Simpan paket</button>
+              <button type="button" class="button secondary" data-go-page="packages">Batal</button>
             </div>
           </form>
-          <p id="package-error" class="error"></p>
+          <p id="package-add-error" class="error"></p>
         </article>
+      </section>
+
+      <section id="page-package-edit" class="page hidden">
+        <div class="page-back">
+          <button type="button" class="button ghost compact" data-go-page="packages">← Kembali ke Daftar paket</button>
+        </div>
         <article class="card">
-          <div class="card-heading">
-            <h3>Daftar paket</h3>
-            <label class="inline-filter">Cabang
-              <select id="package-list-branch"><option value="">Semua cabang</option></select>
+          <h3>Edit paket</h3>
+          <p class="card-subtitle">Perbarui detail paket dan status pengerjaan paket ini.</p>
+          <form id="package-edit-form" class="form-grid">
+            <input type="hidden" name="package_id" id="edit-package-id">
+            <label>Cabang
+              <input type="hidden" name="branch_id" id="edit-package-branch">
+              <button type="button" id="edit-package-branch-trigger" class="select-trigger placeholder">Pilih cabang</button>
             </label>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr><th>Cabang</th><th>Nama</th><th>Kode</th><th>Harga</th><th>Durasi</th><th>Status</th></tr>
-              </thead>
-              <tbody id="package-list"></tbody>
-            </table>
-          </div>
+            <label>Nama paket
+              <input name="name" id="edit-package-name" required maxlength="80">
+            </label>
+            <label>Harga (Rp)
+              <input name="price" id="edit-package-price" type="number" min="0" step="1" required>
+            </label>
+            <label>Durasi
+              <input name="duration" id="edit-package-duration" type="number" min="1" step="1" required>
+            </label>
+            <label class="form-span-full">Satuan durasi
+              <input type="hidden" name="duration_unit" id="edit-package-duration-unit" value="hours">
+              <button type="button" id="edit-package-duration-unit-trigger" class="select-trigger">Jam</button>
+            </label>
+            <div class="status-builder">
+              <div class="status-group">
+                <span class="status-group-title">Status global cabang</span>
+                <p class="hint">Klik untuk memilih/membatalkan status yang dipakai paket ini.</p>
+                <div id="edit-global-status-list" class="chips"></div>
+                <div class="inline-form">
+                  <input id="edit-global-status-name" maxlength="40" placeholder="Tambah status global baru, contoh: Dikemas">
+                  <button id="edit-add-global-status" type="button" class="button secondary">Tambah global</button>
+                </div>
+              </div>
+              <div class="status-group">
+                <span class="status-group-title">Status khusus paket ini (opsional)</span>
+                <div class="inline-form">
+                  <input id="edit-custom-status" maxlength="40" placeholder="Contoh: Pewangi Ekstra">
+                  <button id="edit-add-custom-status" type="button" class="button secondary">Tambah khusus</button>
+                </div>
+                <div id="edit-custom-status-list" class="chips"></div>
+              </div>
+            </div>
+            <div class="form-actions">
+              <button id="package-edit-submit" class="button primary" type="submit">Simpan perubahan</button>
+              <button type="button" class="button secondary" data-go-page="packages">Batal</button>
+            </div>
+          </form>
+          <p id="package-edit-error" class="error"></p>
         </article>
       </section>
 
@@ -314,17 +379,16 @@
           <p class="card-subtitle">Pilih cabang, paket, dan periode untuk melihat ringkasan transaksi.</p>
           <div class="form-grid filters-grid">
             <label>Cabang
-              <select id="report-branch"><option value="">Semua cabang</option></select>
+              <input type="hidden" id="report-branch" value="">
+              <button type="button" id="report-branch-trigger" class="select-trigger">Semua cabang</button>
             </label>
             <label>Paket
-              <select id="report-package"><option value="">Semua paket</option></select>
+              <input type="hidden" id="report-package" value="">
+              <button type="button" id="report-package-trigger" class="select-trigger">Semua paket</button>
             </label>
             <label>Periode
-              <select id="report-period">
-                <option value="day">Hari</option>
-                <option value="week">Minggu</option>
-                <option value="month">Bulan</option>
-              </select>
+              <input type="hidden" id="report-period" value="day">
+              <button type="button" id="report-period-trigger" class="select-trigger">Hari</button>
             </label>
             <label id="report-date-label">Tanggal
               <input id="report-date" type="date">
