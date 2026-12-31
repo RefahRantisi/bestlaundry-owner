@@ -27,12 +27,22 @@
 *::before,
 *::after {
   box-sizing: border-box;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 html,
 body {
   margin: 0;
   padding: 0;
+  width: 100%;
+  overflow-x: clip;
 }
 
 body {
@@ -68,6 +78,7 @@ button:disabled {
 /* Loading */
 .loading {
   min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
   place-items: center;
   color: var(--muted);
@@ -77,6 +88,7 @@ button:disabled {
 /* Auth & Setup Screens */
 .login-screen {
   min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
   place-items: center;
   padding: 24px 16px;
@@ -203,6 +215,8 @@ button:disabled {
   display: grid;
   grid-template-columns: 228px minmax(0, 1fr);
   min-height: 100vh;
+  min-height: 100dvh;
+  width: 100%;
 }
 
 .sidebar {
@@ -319,13 +333,16 @@ button:disabled {
 /* Pages & Cards */
 .page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
+  min-width: 0;
 }
 
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
+  min-width: 0;
 }
 
 .stats-grid.three {
@@ -339,6 +356,7 @@ button:disabled {
   padding: 18px 20px;
   display: grid;
   gap: 6px;
+  min-width: 0;
   box-shadow: var(--shadow-sm);
 }
 
@@ -353,6 +371,7 @@ button:disabled {
   font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 .card {
@@ -360,6 +379,8 @@ button:disabled {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: 22px;
+  min-width: 0;
+  max-width: 100%;
   box-shadow: var(--shadow-sm);
 }
 
@@ -432,6 +453,7 @@ label {
   font-size: 13px;
   font-weight: 500;
   align-content: start;
+  min-width: 0;
 }
 
 .inline-filter {
@@ -452,6 +474,8 @@ input,
 select,
 textarea {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   min-height: 40px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
@@ -529,6 +553,7 @@ textarea::placeholder {
   grid-column: 1 / -1;
   display: grid;
   gap: 16px;
+  min-width: 0;
   padding: 16px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -538,6 +563,7 @@ textarea::placeholder {
 .status-group {
   display: grid;
   gap: 8px;
+  min-width: 0;
 }
 
 .status-group-title {
@@ -591,7 +617,9 @@ textarea::placeholder {
 /* Tables */
 .table-wrap {
   width: 100%;
+  max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
 }
@@ -687,14 +715,17 @@ th {
   background: rgba(17, 24, 39, 0.48);
   display: grid;
   place-items: center;
-  padding: 20px;
+  padding: 16px;
+  overflow-y: auto;
 }
 
 .modal-card {
   width: min(420px, 100%);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
   background: var(--surface);
   border-radius: var(--radius-lg);
-  padding: 26px;
+  padding: 24px;
   box-shadow: var(--shadow-md);
   display: grid;
   gap: 14px;
@@ -773,7 +804,7 @@ th {
   }
 
   .app {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .sidebar {
@@ -783,13 +814,15 @@ th {
     bottom: 0;
     left: 0;
     right: 0;
-    height: 62px;
-    padding: 6px 8px;
+    height: auto;
+    min-height: 58px;
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
     border-right: 0;
     border-top: 1px solid var(--border);
     flex-direction: row;
     align-items: center;
     gap: 0;
+    background: var(--surface);
   }
 
   .sidebar .brand,
@@ -799,35 +832,43 @@ th {
 
   .sidebar nav {
     flex: 1;
+    width: 100%;
+    min-width: 0;
     flex-direction: row;
     align-items: center;
-    gap: 4px;
-    overflow-x: auto;
+    justify-content: space-between;
+    gap: 2px;
   }
 
   .nav-button {
-    flex: 1;
+    flex: 1 1 0;
     min-width: 0;
     text-align: center;
-    padding: 10px 6px;
-    font-size: 12px;
+    padding: 10px 3px;
+    font-size: 11px;
+    letter-spacing: -0.01em;
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .main {
-    padding: 20px 16px 86px;
+    width: 100%;
+    max-width: 100%;
+    padding: 18px 14px calc(82px + env(safe-area-inset-bottom));
+  }
+
+  .topbar {
+    margin-bottom: 18px;
   }
 
   .mobile-logout {
     display: inline-flex;
+    flex-shrink: 0;
   }
 
   .toast {
-    left: 16px;
-    right: 16px;
-    bottom: 76px;
+    left: 14px;
+    right: 14px;
+    bottom: calc(70px + env(safe-area-inset-bottom));
     max-width: none;
     text-align: center;
   }
@@ -837,7 +878,13 @@ th {
   .form-grid,
   .form-grid.filters-grid,
   .stats-grid.three {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  input,
+  select,
+  textarea {
+    font-size: 16px;
   }
 
   .stats-grid {
@@ -846,19 +893,43 @@ th {
   }
 
   .stat-card {
-    padding: 14px 16px;
+    padding: 14px;
+  }
+
+  .stat-card span {
+    font-size: 12px;
   }
 
   .stat-card strong {
-    font-size: 19px;
+    font-size: 17px;
   }
 
   .card {
     padding: 16px;
   }
 
+  .quick-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .quick-actions .button {
+    width: 100%;
+    padding: 10px 8px;
+    font-size: 13px;
+  }
+
+  .form-actions .button {
+    width: 100%;
+  }
+
   .inline-form {
     flex-direction: column;
+  }
+
+  .inline-form .button {
+    width: 100%;
   }
 
   .inline-filter {
@@ -869,13 +940,46 @@ th {
 
   .inline-filter select {
     width: 100%;
+    min-width: 0;
+  }
+
+  .notice {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .notice .button {
+    width: 100%;
+  }
+
+  .status-builder {
+    padding: 12px;
   }
 
   .modal-actions {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .topbar h2 {
-    font-size: 21px;
+    font-size: 20px;
+  }
+
+  .login-card {
+    padding: 24px 20px;
+  }
+}
+
+@media (max-width: 360px) {
+  .nav-button {
+    font-size: 10.5px;
+    padding: 9px 2px;
+  }
+
+  .stats-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .quick-actions {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
