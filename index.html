@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BestLaundry Owner</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="./config.js"></script>
+</head>
+<body>
+  <div id="loading" class="loading">Memuat...</div>
+
+  <main id="login-screen" class="login-screen hidden">
+    <section class="login-card">
+      <div class="brand-mark">BL</div>
+      <h1>BestLaundry Owner</h1>
+      <p>Masuk dengan akun Google pemilik untuk mengelola laundry.</p>
+      <button id="google-login" class="button primary full">Masuk dengan Google</button>
+      <p id="login-error" class="error"></p>
+    </section>
+  </main>
+
+  <div id="app" class="app hidden">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark small">BL</span><span>BestLaundry</span></div>
+      <nav>
+        <button class="nav-button active" data-page="dashboard">Dashboard</button>
+        <button class="nav-button" data-page="employees">Karyawan</button>
+        <button class="nav-button" data-page="packages">Paket Laundry</button>
+        <button class="nav-button" data-page="reports">Laporan</button>
+      </nav>
+      <button id="logout" class="button ghost">Keluar</button>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">Pemilik Laundry</p>
+          <h2 id="page-title">Dashboard</h2>
+        </div>
+        <div id="owner-email" class="owner-email"></div>
+      </header>
+
+      <section id="page-dashboard" class="page">
+        <div class="stats-grid">
+          <article class="stat-card"><span>Karyawan aktif</span><strong id="active-employees">0</strong></article>
+          <article class="stat-card"><span>Paket laundry</span><strong id="package-count">0</strong></article>
+          <article class="stat-card"><span>Transaksi hari ini</span><strong id="today-transactions">0</strong></article>
+          <article class="stat-card"><span>Pendapatan hari ini</span><strong id="today-revenue">Rp 0</strong></article>
+        </div>
+        <article class="card">
+          <h3>Mulai dari sini</h3>
+          <p>Buat paket laundry dan akun karyawan. Setelah aplikasi karyawan dibuat pada tahap berikutnya, transaksi karyawan akan otomatis masuk ke laporan ini.</p>
+        </article>
+      </section>
+
+      <section id="page-employees" class="page hidden">
+        <article class="card">
+          <h3>Buat akun karyawan</h3>
+          <form id="employee-form" class="form-grid">
+            <label>Nama karyawan<input name="name" required maxlength="80"></label>
+            <label>Email karyawan<input name="email" type="email" required maxlength="120"></label>
+            <button class="button primary" type="submit">Buat akun</button>
+          </form>
+          <p class="hint">Password sementara dibuat otomatis dan ditampilkan satu kali.</p>
+          <p id="employee-error" class="error"></p>
+        </article>
+        <article class="card">
+          <h3>Daftar karyawan</h3>
+          <div class="table-wrap">
+            <table><thead><tr><th>Nama</th><th>Email</th><th>Status</th><th>Aksi</th></tr></thead><tbody id="employee-list"></tbody></table>
+          </div>
+        </article>
+      </section>
+
+      <section id="page-packages" class="page hidden">
+        <article class="card">
+          <h3>Buat paket laundry</h3>
+          <form id="package-form" class="form-grid">
+            <label>Nama paket<input name="name" required maxlength="80"></label>
+            <label>Harga<input name="price" type="number" min="0" step="100" required></label>
+            <label>Durasi<input name="duration" type="number" min="1" step="1" required></label>
+            <label>Satuan
+              <select name="duration_unit" required><option value="hours">Jam</option><option value="days">Hari</option></select>
+            </label>
+            <div class="status-builder">
+              <strong>Status paket</strong>
+              <p class="hint">Pilih status global dan/atau tambah status khusus paket ini.</p>
+              <div id="global-status-list" class="chips"></div>
+              <div class="inline-form">
+                <input id="custom-status" maxlength="40" placeholder="Status khusus, contoh: Dikemas">
+                <button id="add-custom-status" type="button" class="button secondary">Tambah status</button>
+              </div>
+              <div id="custom-status-list" class="chips"></div>
+            </div>
+            <button class="button primary" type="submit">Simpan paket</button>
+          </form>
+          <p id="package-error" class="error"></p>
+        </article>
+        <article class="card">
+          <h3>Daftar paket</h3>
+          <div class="table-wrap">
+            <table><thead><tr><th>Nama</th><th>Kode</th><th>Harga</th><th>Durasi</th><th>Status</th></tr></thead><tbody id="package-list"></tbody></table>
+          </div>
+        </article>
+      </section>
+
+      <section id="page-reports" class="page hidden">
+        <article class="card">
+          <h3>Filter laporan</h3>
+          <div class="form-grid">
+            <label>Paket<select id="report-package"><option value="">Semua paket</option></select></label>
+            <label>Periode<select id="report-period"><option value="day">Hari</option><option value="week">Minggu</option><option value="month">Bulan</option></select></label>
+            <label id="report-date-label">Tanggal<input id="report-date" type="date"></label>
+          </div>
+          <button id="load-report" class="button primary">Tampilkan laporan</button>
+        </article>
+        <div class="stats-grid">
+          <article class="stat-card"><span>Jumlah transaksi</span><strong id="report-transactions">0</strong></article>
+          <article class="stat-card"><span>Pendapatan</span><strong id="report-revenue">Rp 0</strong></article>
+          <article class="stat-card"><span>Jumlah item</span><strong id="report-items">0</strong></article>
+        </div>
+        <article class="card">
+          <div class="card-heading"><h3>Detail laporan</h3><button id="export-excel" class="button secondary">Export Excel</button></div>
+          <div class="table-wrap">
+            <table><thead><tr><th>Tanggal</th><th>Paket</th><th>Kode</th><th>Item</th><th>Pendapatan</th><th>Status</th></tr></thead><tbody id="report-list"></tbody></table>
+          </div>
+        </article>
+      </section>
+    </main>
+  </div>
+
+  <div id="password-modal" class="modal hidden">
+    <section class="modal-card">
+      <h3>Akun karyawan dibuat</h3>
+      <p>Berikan password sementara ini kepada karyawan. Password hanya ditampilkan satu kali.</p>
+      <div id="temp-password" class="password-box"></div>
+      <button id="copy-password" class="button secondary">Salin password</button>
+      <button id="close-password" class="button primary">Tutup</button>
+    </section>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
