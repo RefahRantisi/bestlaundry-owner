@@ -124,7 +124,8 @@
               <input name="email" type="email" required maxlength="120" placeholder="budi@email.com">
             </label>
             <label>Cabang
-              <select name="branch_id" id="employee-branch" required></select>
+              <input type="hidden" name="branch_id" id="employee-branch">
+              <button type="button" id="employee-branch-trigger" class="select-trigger placeholder">Pilih cabang</button>
             </label>
             <label>Password (opsional)
               <input name="password" type="text" minlength="6" maxlength="64" placeholder="Kosongkan untuk password otomatis">
@@ -154,7 +155,8 @@
               <input name="email" id="edit-employee-email" type="email" required maxlength="120">
             </label>
             <label>Cabang
-              <select name="branch_id" id="edit-employee-branch" required></select>
+              <input type="hidden" name="branch_id" id="edit-employee-branch">
+              <button type="button" id="edit-employee-branch-trigger" class="select-trigger placeholder">Pilih cabang</button>
             </label>
             <label>Password baru (opsional)
               <input name="password" id="edit-employee-password" type="text" minlength="6" maxlength="64" placeholder="Kosongkan jika tidak diubah">
@@ -341,6 +343,16 @@
         <button id="confirm-cancel" class="button secondary" type="button">Batal</button>
         <button id="confirm-ok" class="button primary" type="button">Ya, lanjutkan</button>
       </div>
+    </section>
+  </div>
+
+  <div id="branch-picker-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="branch-picker-title">
+    <section class="modal-card picker-modal-card">
+      <div class="picker-header">
+        <h3 id="branch-picker-title">Pilih cabang</h3>
+        <button id="branch-picker-close" class="picker-close" type="button" aria-label="Tutup">×</button>
+      </div>
+      <div id="branch-picker-list" class="picker-list"></div>
     </section>
   </div>
 

@@ -227,14 +227,13 @@ async function loadBranches() {
   const prevReportBranch = $("report-branch").value;
 
   const branchOptions = branches.map((branch) => `<option value="${branch.id}">${escapeHtml(branch.name)}</option>`).join("");
-  $("employee-branch").innerHTML = branchOptions;
-  $("edit-employee-branch").innerHTML = branchOptions;
   $("package-branch").innerHTML = branchOptions;
   $("package-list-branch").innerHTML = `<option value="">Semua cabang</option>${branchOptions}`;
   $("report-branch").innerHTML = `<option value="">Semua cabang</option>${branchOptions}`;
 
-  if (prevEmpBranch && branches.some((b) => b.id === prevEmpBranch)) $("employee-branch").value = prevEmpBranch;
-  if (prevEditEmpBranch && branches.some((b) => b.id === prevEditEmpBranch)) $("edit-employee-branch").value = prevEditEmpBranch;
+  const defaultBranchId = branches[0]?.id || "";
+  setBranchFieldValue("employee-branch", "employee-branch-trigger", branches.some((b) => b.id === prevEmpBranch) ? prevEmpBranch : defaultBranchId);
+  setBranchFieldValue("edit-employee-branch", "edit-employee-branch-trigger", branches.some((b) => b.id === prevEditEmpBranch) ? prevEditEmpBranch : defaultBranchId);
   if (prevPkgBranch && branches.some((b) => b.id === prevPkgBranch)) $("package-branch").value = prevPkgBranch;
   if (prevPkgListBranch && branches.some((b) => b.id === prevPkgListBranch)) $("package-list-branch").value = prevPkgListBranch;
   if (prevReportBranch && branches.some((b) => b.id === prevReportBranch)) $("report-branch").value = prevReportBranch;
@@ -345,6 +344,53 @@ async function loadEmployees() {
   });
 }
 
+function setBranchFieldValue(inputId, triggerId, branchId) {
+  const input = $(inputId);
+  const trigger = $(triggerId);
+  const branch = branches.find((item) => item.id === branchId);
+  input.value = branch ? branch.id : "";
+  if (branch) {
+    trigger.textContent = branch.name;
+    trigger.classList.remove("placeholder");
+  } else {
+    trigger.textContent = "Pilih cabang";
+    trigger.classList.add("placeholder");
+  }
+}
+
+function openBranchPicker(inputId, triggerId) {
+  const currentId = $(inputId).value;
+  const list = $("branch-picker-list");
+  list.innerHTML = branches.map((branch) => {
+    const selected = branch.id === currentId;
+    return `
+      <button type="button" class="picker-option ${selected ? "selected" : ""}" data-pick-branch="${branch.id}">
+        <span class="picker-option-info">
+          <span class="picker-option-name">${escapeHtml(branch.name)}</span>
+          <span class="picker-option-address">${escapeHtml(branch.address || "")}</span>
+        </span>
+        ${selected ? `<span class="picker-option-check">✓</span>` : ""}
+      </button>
+    `;
+  }).join("") || `<p class="hint">Belum ada cabang.</p>`;
+
+  list.querySelectorAll("[data-pick-branch]").forEach((option) => {
+    option.addEventListener("click", () => {
+      setBranchFieldValue(inputId, triggerId, option.dataset.pickBranch);
+      $("branch-picker-modal").classList.add("hidden");
+    });
+  });
+
+  $("branch-picker-modal").classList.remove("hidden");
+}
+
+$("employee-branch-trigger").addEventListener("click", () => openBranchPicker("employee-branch", "employee-branch-trigger"));
+$("edit-employee-branch-trigger").addEventListener("click", () => openBranchPicker("edit-employee-branch", "edit-employee-branch-trigger"));
+$("branch-picker-close").addEventListener("click", () => $("branch-picker-modal").classList.add("hidden"));
+$("branch-picker-modal").addEventListener("click", (event) => {
+  if (event.target === $("branch-picker-modal")) $("branch-picker-modal").classList.add("hidden");
+});
+
 function openEditEmployee(employeeId) {
   const emp = employeesData.find((item) => item.id === employeeId);
   if (!emp) return;
@@ -352,7 +398,7 @@ function openEditEmployee(employeeId) {
   $("edit-employee-id").value = emp.id;
   $("edit-employee-name").value = emp.name || "";
   $("edit-employee-email").value = emp.email || "";
-  $("edit-employee-branch").value = emp.branch_id || "";
+  setBranchFieldValue("edit-employee-branch", "edit-employee-branch-trigger", emp.branch_id || "");
   $("edit-employee-password").value = "";
   navigateTo("employee-edit");
 }
@@ -360,6 +406,7 @@ function openEditEmployee(employeeId) {
 $("open-employee-add").addEventListener("click", () => {
   $("employee-add-error").textContent = "";
   $("employee-form").reset();
+  setBranchFieldValue("employee-branch", "employee-branch-trigger", branches[0]?.id || "");
   navigateTo("employee-add");
 });
 
@@ -433,6 +480,9 @@ $("employee-form").addEventListener("submit", async (event) => {
   const branchId = String(form.get("branch_id") || "");
   const password = String(form.get("password") || "").trim();
 
+  if (!branchId) {
+    return $("employee-add-error").textContent = "Pilih cabang terlebih dahulu.";
+  }
   if (password && password.length < 6) {
     return $("employee-add-error").textContent = "Password minimal 6 karakter.";
   }
@@ -466,6 +516,9 @@ $("employee-edit-form").addEventListener("submit", async (event) => {
   const branchId = String(form.get("branch_id") || "");
   const password = String(form.get("password") || "").trim();
 
+  if (!branchId) {
+    return $("employee-edit-error").textContent = "Pilih cabang terlebih dahulu.";
+  }
   if (password && password.length < 6) {
     return $("employee-edit-error").textContent = "Password baru minimal 6 karakter.";
   }
