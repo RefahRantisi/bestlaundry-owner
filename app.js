@@ -382,6 +382,73 @@ $("laundry-form").addEventListener("submit", async (event) => {
   }
 });
 
+function pickGoogleEmail(targetInputId, errorId, triggerButton) {
+  const errorEl = $(errorId);
+  if (errorEl) errorEl.textContent = "";
+
+  const clientId = String(config.GOOGLE_CLIENT_ID || "").trim();
+  if (!clientId) {
+    const msg = "GOOGLE_CLIENT_ID belum diatur di Vercel Environment Variables. Silakan atur terlebih dahulu atau ketik Gmail manual.";
+    if (errorEl) errorEl.textContent = msg;
+    showToast("GOOGLE_CLIENT_ID belum diatur.", "error");
+    return;
+  }
+
+  if (!window.google?.accounts?.oauth2?.initTokenClient) {
+    const msg = "Skrip Google belum selesai dimuat. Coba klik lagi sebentar.";
+    if (errorEl) errorEl.textContent = msg;
+    return;
+  }
+
+  setBusy(triggerButton, true, "Membuka...");
+  const tokenClient = window.google.accounts.oauth2.initTokenClient({
+    client_id: clientId,
+    scope: "openid email",
+    prompt: "select_account",
+    callback: async (tokenResponse) => {
+      try {
+        if (tokenResponse.error) {
+          if (tokenResponse.error !== "access_denied" && errorEl) {
+            errorEl.textContent = `Gagal memilih akun Google: ${tokenResponse.error}`;
+          }
+          return;
+        }
+        const res = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+          headers: { Authorization: `Bearer ${tokenResponse.access_token}` }
+        });
+        const profile = await res.json();
+        const pickedEmail = String(profile?.email || "").trim().toLowerCase();
+        if (!pickedEmail) {
+          if (errorEl) errorEl.textContent = "Tidak dapat membaca email dari akun Google yang dipilih.";
+          return;
+        }
+        const ownerEmail = String(owner?.email || currentAuthUser?.email || "").trim().toLowerCase();
+        if (pickedEmail === ownerEmail) {
+          if (errorEl) errorEl.textContent = "Gmail laundry/cabang tidak boleh sama dengan Gmail pemilik.";
+          showToast("Pilih Gmail lain selain Gmail pemilik.", "error");
+          return;
+        }
+        $(targetInputId).value = pickedEmail;
+        showToast(`Gmail cabang dipilih: ${pickedEmail}`);
+      } catch (err) {
+        if (errorEl) errorEl.textContent = `Gagal mengambil email Google: ${err instanceof Error ? err.message : String(err)}`;
+      } finally {
+        setBusy(triggerButton, false);
+      }
+    },
+    error_callback: () => {
+      setBusy(triggerButton, false);
+    }
+  });
+  tokenClient.requestAccessToken({ prompt: "select_account" });
+}
+
+document.querySelectorAll("[data-pick-google-email]").forEach((button) => {
+  button.addEventListener("click", () => {
+    pickGoogleEmail(button.dataset.pickGoogleEmail, button.dataset.pickGoogleError, button);
+  });
+});
+
 document.querySelectorAll(".nav-button").forEach((button) => {
   button.addEventListener("click", () => navigateTo(button.dataset.page));
 });

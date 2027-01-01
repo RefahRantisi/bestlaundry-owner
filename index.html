@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="./styles.css">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="./config.js"></script>
 </head>
 <body>
@@ -61,7 +62,10 @@
           <input name="branch_name" id="setup-branch-name" required maxlength="80" value="Pusat" placeholder="Contoh: Pusat">
         </label>
         <label>Gmail laundry / cabang
-          <input name="branch_email" id="setup-branch-email" type="email" required maxlength="120" placeholder="Contoh: laundry.pusat@gmail.com">
+          <div class="inline-form">
+            <input name="branch_email" id="setup-branch-email" type="email" required maxlength="120" placeholder="Pilih akun Google atau ketik Gmail">
+            <button type="button" class="button secondary compact" data-pick-google-email="setup-branch-email" data-pick-google-error="setup-error">Pilih Google</button>
+          </div>
           <span class="hint">Dipakai untuk login di aplikasi karyawan. Wajib berbeda dengan Gmail pemilik.</span>
         </label>
         <label>Nomor telp / WA cabang
@@ -224,8 +228,11 @@
             <label>Nama cabang
               <input name="branch_name" required maxlength="80" placeholder="Contoh: Selatan">
             </label>
-            <label>Gmail laundry / cabang
-              <input name="branch_email" type="email" required maxlength="120" placeholder="Contoh: laundry.selatan@gmail.com">
+            <label class="form-span-full">Gmail laundry / cabang
+              <div class="inline-form">
+                <input name="branch_email" id="add-branch-email" type="email" required maxlength="120" placeholder="Pilih akun Google atau ketik Gmail">
+                <button type="button" class="button secondary compact" data-pick-google-email="add-branch-email" data-pick-google-error="branch-add-error">Pilih Google</button>
+              </div>
             </label>
             <label class="form-span-full">Nomor telp / WA cabang
               <input name="branch_phone" type="tel" maxlength="25" placeholder="Contoh: 081234567890">
@@ -257,8 +264,11 @@
             <label>Nama cabang
               <input name="branch_name" id="edit-branch-name" required maxlength="80">
             </label>
-            <label>Gmail laundry / cabang
-              <input name="branch_email" id="edit-branch-email" type="email" required maxlength="120">
+            <label class="form-span-full">Gmail laundry / cabang
+              <div class="inline-form">
+                <input name="branch_email" id="edit-branch-email" type="email" required maxlength="120" placeholder="Pilih akun Google atau ketik Gmail">
+                <button type="button" class="button secondary compact" data-pick-google-email="edit-branch-email" data-pick-google-error="branch-edit-error">Pilih Google</button>
+              </div>
             </label>
             <label class="form-span-full">Nomor telp / WA cabang
               <input name="branch_phone" id="edit-branch-phone" type="tel" maxlength="25">

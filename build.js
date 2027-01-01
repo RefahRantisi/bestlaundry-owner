@@ -16,7 +16,8 @@ const config = `window.BESTLAUNDRY_CONFIG = {
   SUPABASE_URL: ${JSON.stringify(process.env.SUPABASE_URL)},
   SUPABASE_ANON_KEY: ${JSON.stringify(process.env.SUPABASE_ANON_KEY)},
   OWNER_APP_URL: ${JSON.stringify(process.env.OWNER_APP_URL)},
-  EMPLOYEE_APP_URL: ${JSON.stringify(process.env.EMPLOYEE_APP_URL)}
+  EMPLOYEE_APP_URL: ${JSON.stringify(process.env.EMPLOYEE_APP_URL)},
+  GOOGLE_CLIENT_ID: ${JSON.stringify(process.env.GOOGLE_CLIENT_ID || "")}
 };
 `;
 
