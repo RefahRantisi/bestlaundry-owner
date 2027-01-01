@@ -60,6 +60,10 @@
         <label>Cabang
           <input name="branch_name" id="setup-branch-name" required maxlength="80" value="Pusat" placeholder="Contoh: Pusat">
         </label>
+        <label>Gmail laundry / cabang
+          <input name="branch_email" id="setup-branch-email" type="email" required maxlength="120" placeholder="Contoh: laundry.pusat@gmail.com">
+          <span class="hint">Dipakai untuk login di aplikasi karyawan. Wajib berbeda dengan Gmail pemilik.</span>
+        </label>
         <label>Nomor telp / WA cabang
           <input name="branch_phone" type="tel" required maxlength="25" placeholder="Contoh: 081234567890">
         </label>
@@ -133,7 +137,7 @@
           <div class="table-wrap">
             <table>
               <thead>
-                <tr><th>Nama</th><th>Email</th><th>Password</th><th>Cabang</th><th>Status</th><th>Aksi</th></tr>
+                <tr><th>Nama</th><th>Cabang</th><th>Status</th><th>Aksi</th></tr>
               </thead>
               <tbody id="employee-list"></tbody>
             </table>
@@ -148,20 +152,14 @@
         </div>
         <article class="card">
           <h3>Tambah karyawan</h3>
-          <p class="card-subtitle">Isi password manual (minimal 6 karakter), atau kosongkan agar dibuatkan otomatis.</p>
+          <p class="card-subtitle">Tambahkan nama karyawan dan cabangnya untuk pencatatan tugas dan laporan gaji.</p>
           <form id="employee-form" class="form-grid">
             <label>Nama karyawan
               <input name="name" required maxlength="80" placeholder="Contoh: Budi Santoso">
             </label>
-            <label>Email karyawan
-              <input name="email" type="email" required maxlength="120" placeholder="budi@email.com">
-            </label>
             <label>Cabang
               <input type="hidden" name="branch_id" id="employee-branch">
               <button type="button" id="employee-branch-trigger" class="select-trigger placeholder">Pilih cabang</button>
-            </label>
-            <label>Password (opsional)
-              <input name="password" type="text" minlength="6" maxlength="64" placeholder="Kosongkan untuk password otomatis">
             </label>
             <div class="form-actions">
               <button id="employee-submit" class="button primary" type="submit">Simpan karyawan</button>
@@ -178,21 +176,15 @@
         </div>
         <article class="card">
           <h3>Edit karyawan</h3>
-          <p class="card-subtitle">Perbarui data karyawan. Kosongkan kolom password baru jika tidak ingin mengganti password.</p>
+          <p class="card-subtitle">Perbarui nama atau cabang karyawan.</p>
           <form id="employee-edit-form" class="form-grid">
             <input type="hidden" name="employee_id" id="edit-employee-id">
             <label>Nama karyawan
               <input name="name" id="edit-employee-name" required maxlength="80">
             </label>
-            <label>Email karyawan
-              <input name="email" id="edit-employee-email" type="email" required maxlength="120">
-            </label>
             <label>Cabang
               <input type="hidden" name="branch_id" id="edit-employee-branch">
               <button type="button" id="edit-employee-branch-trigger" class="select-trigger placeholder">Pilih cabang</button>
-            </label>
-            <label>Password baru (opsional)
-              <input name="password" id="edit-employee-password" type="text" minlength="6" maxlength="64" placeholder="Kosongkan jika tidak diubah">
             </label>
             <div class="form-actions">
               <button id="employee-edit-submit" class="button primary" type="submit">Simpan perubahan</button>
@@ -212,7 +204,7 @@
           <div class="table-wrap">
             <table>
               <thead>
-                <tr><th>Nama laundry</th><th>Cabang</th><th>Alamat</th><th>Aksi</th></tr>
+                <tr><th>Nama laundry</th><th>Cabang</th><th>Gmail Laundry</th><th>Alamat</th><th>Aksi</th></tr>
               </thead>
               <tbody id="branch-list"></tbody>
             </table>
@@ -227,10 +219,16 @@
         </div>
         <article class="card">
           <h3>Tambah cabang</h3>
-          <p class="card-subtitle">Setiap cabang baru otomatis mendapat status awal: Diterima, Dicuci, Disetrika, Selesai.</p>
+          <p class="card-subtitle">Setiap cabang memiliki 1 Gmail khusus untuk login di aplikasi karyawan. Status awal otomatis: Diterima, Dicuci, Disetrika, Selesai.</p>
           <form id="branch-form" class="form-grid">
-            <label class="form-span-full">Nama cabang
+            <label>Nama cabang
               <input name="branch_name" required maxlength="80" placeholder="Contoh: Selatan">
+            </label>
+            <label>Gmail laundry / cabang
+              <input name="branch_email" type="email" required maxlength="120" placeholder="Contoh: laundry.selatan@gmail.com">
+            </label>
+            <label class="form-span-full">Nomor telp / WA cabang
+              <input name="branch_phone" type="tel" maxlength="25" placeholder="Contoh: 081234567890">
             </label>
             <label class="form-span-full">Alamat cabang
               <textarea name="address" required maxlength="250" rows="3" placeholder="Alamat lengkap cabang"></textarea>
@@ -250,14 +248,21 @@
         </div>
         <article class="card">
           <h3>Edit cabang</h3>
-          <p class="card-subtitle">Perbarui nama laundry, nama cabang, atau alamat cabang.</p>
+          <p class="card-subtitle">Perbarui nama laundry, nama cabang, Gmail cabang, nomor telp/WA, atau alamat.</p>
           <form id="branch-edit-form" class="form-grid">
             <input type="hidden" name="branch_id" id="edit-branch-id">
             <label class="form-span-full">Nama laundry
               <input name="laundry_name" id="edit-branch-laundry-name" required maxlength="80">
             </label>
-            <label class="form-span-full">Nama cabang
+            <label>Nama cabang
               <input name="branch_name" id="edit-branch-name" required maxlength="80">
+            </label>
+            <label>Gmail laundry / cabang
+              <input name="branch_email" id="edit-branch-email" type="email" required maxlength="120">
+            </label>
+            <label class="form-span-full">Nomor telp / WA cabang
+              <input name="branch_phone" id="edit-branch-phone" type="tel" maxlength="25">
+            </label>
             </label>
             <label class="form-span-full">Alamat cabang
               <textarea name="address" id="edit-branch-address" required maxlength="250" rows="3"></textarea>
@@ -454,19 +459,6 @@
         </article>
       </section>
     </main>
-  </div>
-
-  <div id="password-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="password-modal-title">
-    <section class="modal-card">
-      <h3 id="password-modal-title">Akun karyawan dibuat</h3>
-      <p>Berikan password sementara ini kepada karyawan. Password hanya ditampilkan satu kali.</p>
-      <div id="temp-account" class="modal-account"></div>
-      <div id="temp-password" class="password-box"></div>
-      <div class="modal-actions">
-        <button id="copy-password" class="button secondary" type="button">Salin password</button>
-        <button id="close-password" class="button primary" type="button">Tutup</button>
-      </div>
-    </section>
   </div>
 
   <div id="confirm-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
