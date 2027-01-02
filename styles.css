@@ -1513,6 +1513,79 @@ th {
   }
 }
 
+/* Dashboard Bar Chart */
+.chart-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-top: 8px;
+}
+
+.bar-chart-container {
+  min-width: 100%;
+}
+
+.bar-chart-empty {
+  padding: 36px 16px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+  background: var(--surface-subtle);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+
+.bar-chart-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.bar-chart-gridline {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.bar-chart-axis-line {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+
+.bar-chart-y-label {
+  fill: var(--muted);
+  font-size: 11px;
+  text-anchor: end;
+}
+
+.bar-chart-x-label {
+  fill: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  text-anchor: middle;
+}
+
+.bar-chart-value {
+  fill: var(--text);
+  font-size: 11px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+
+.bar-chart-axis-title {
+  fill: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.bar-chart-bar {
+  fill: var(--primary);
+  transition: fill 0.15s ease;
+}
+
+.bar-chart-bar:hover {
+  fill: var(--primary-hover);
+}
+
 .toggle {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);

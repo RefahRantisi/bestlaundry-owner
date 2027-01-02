@@ -117,13 +117,18 @@
           <article class="stat-card"><span>Pendapatan hari ini</span><strong id="today-revenue">Rp 0</strong></article>
         </div>
         <article class="card">
-          <h3>Langkah cepat</h3>
-          <p class="card-subtitle">Kelola cabang, buat paket laundry, dan tambahkan akun karyawan dari sini.</p>
-          <div class="quick-actions">
-            <button type="button" class="button primary" data-go-page="employees">Tambah Karyawan</button>
-            <button type="button" class="button secondary" data-go-page="packages">Buat Paket</button>
-            <button type="button" class="button secondary" data-go-page="branches">Kelola Cabang</button>
-            <button type="button" class="button ghost" data-go-page="reports">Lihat Laporan</button>
+          <div class="card-heading">
+            <div>
+              <h3>Grafik Item per Paket</h3>
+              <p class="card-subtitle compact-sub">Total banyak item (kg/pcs) untuk setiap paket laundry.</p>
+            </div>
+            <div class="inline-filter">
+              <input type="hidden" id="dashboard-branch" value="">
+              <button type="button" id="dashboard-branch-trigger" class="select-trigger compact-trigger">Semua cabang</button>
+            </div>
+          </div>
+          <div id="dashboard-chart-wrap" class="chart-wrap">
+            <div id="dashboard-package-chart" class="bar-chart-container"></div>
           </div>
         </article>
       </section>

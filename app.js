@@ -483,6 +483,19 @@ document.querySelectorAll("[data-go-page]").forEach((button) => {
   button.addEventListener("click", () => navigateTo(button.dataset.goPage));
 });
 
+$("dashboard-branch-trigger").addEventListener("click", () => {
+  const options = [{ value: "", label: "Semua cabang" }, ...branches.map((b) => ({ value: b.id, label: b.name, sublabel: b.address || "" }))];
+  openOptionPicker({
+    title: "Filter cabang grafik",
+    options,
+    selectedValue: $("dashboard-branch").value,
+    onSelect: async (value) => {
+      setBranchFilterValue("dashboard-branch", "dashboard-branch-trigger", value);
+      await loadDashboardPackageChart();
+    }
+  });
+});
+
 async function loadDashboard() {
   const today = new Date();
   const start = new Date(today.getFullYear(), today.getMonth(), today.getDate()).toISOString();
@@ -496,6 +509,118 @@ async function loadDashboard() {
   $("package-count").textContent = packageCount || 0;
   $("today-transactions").textContent = todayRows?.length || 0;
   $("today-revenue").textContent = rupiah((todayRows || []).reduce((sum, row) => sum + Number(row.total_price || 0), 0));
+  await loadDashboardPackageChart();
+}
+
+async function loadDashboardPackageChart() {
+  const container = $("dashboard-package-chart");
+  if (!container || !owner) return;
+
+  const branchId = $("dashboard-branch")?.value || "";
+  let pkgQuery = supabaseClient.from("packages").select("id, name, code, branch_id").eq("owner_id", owner.id).not("branch_id", "is", null).order("name");
+  let txQuery = supabaseClient.from("transactions").select("package_id, item_count, branch_id").eq("owner_id", owner.id);
+  if (branchId) {
+    pkgQuery = pkgQuery.eq("branch_id", branchId);
+    txQuery = txQuery.eq("branch_id", branchId);
+  }
+
+  const [{ data: pkgRows, error: pkgErr }, { data: txRows, error: txErr }] = await Promise.all([pkgQuery, txQuery]);
+  if (pkgErr || txErr) {
+    container.innerHTML = `<div class="bar-chart-empty">Gagal memuat grafik: ${escapeHtml((pkgErr || txErr).message)}</div>`;
+    return;
+  }
+
+  const pkgList = pkgRows || [];
+  if (!pkgList.length) {
+    container.innerHTML = `<div class="bar-chart-empty">Belum ada paket laundry${branchId ? " pada cabang ini" : ""}.</div>`;
+    return;
+  }
+
+  const pkgById = new Map(pkgList.map((p) => [p.id, p]));
+  const bucketMap = new Map();
+
+  // Daftarkan semua paket agar paket dengan 0 item tetap muncul di sumbu X
+  pkgList.forEach((p) => {
+    const key = branchId ? p.id : p.name.trim().toLowerCase();
+    if (!bucketMap.has(key)) {
+      bucketMap.set(key, { label: p.name.trim(), totalItems: 0 });
+    }
+  });
+
+  (txRows || []).forEach((tx) => {
+    const pkg = pkgById.get(tx.package_id);
+    if (!pkg) return;
+    const key = branchId ? pkg.id : pkg.name.trim().toLowerCase();
+    const bucket = bucketMap.get(key);
+    if (bucket) {
+      bucket.totalItems += Number(tx.item_count || 0);
+    }
+  });
+
+  const series = Array.from(bucketMap.values()).map((item) => ({
+    label: item.label,
+    value: Math.round(item.totalItems * 100) / 100
+  }));
+
+  renderDashboardBarChart(container, series);
+}
+
+function renderDashboardBarChart(container, series) {
+  const maxVal = Math.max(...series.map((d) => d.value), 0);
+  const niceMax = maxVal <= 0 ? 5 : Math.ceil(maxVal * 1.15);
+  const tickCount = 5;
+
+  const padLeft = 52;
+  const padRight = 20;
+  const padTop = 32;
+  const padBottom = 64;
+  const barSlot = 86;
+  const plotW = Math.max(460, series.length * barSlot);
+  const plotH = 220;
+  const totalW = padLeft + plotW + padRight;
+  const totalH = padTop + plotH + padBottom;
+
+  let gridHtml = "";
+  for (let i = 0; i <= tickCount; i++) {
+    const val = (niceMax / tickCount) * i;
+    const displayVal = Number.isInteger(val) ? String(val) : val.toFixed(1).replace(/\.0$/, "");
+    const y = padTop + plotH - (val / niceMax) * plotH;
+    gridHtml += `<line class="bar-chart-gridline" x1="${padLeft}" y1="${y}" x2="${padLeft + plotW}" y2="${y}" />`;
+    gridHtml += `<text class="bar-chart-y-label" x="${padLeft - 10}" y="${y + 4}">${escapeHtml(displayVal)}</text>`;
+  }
+
+  const slotW = plotW / series.length;
+  const barW = Math.min(48, Math.max(20, slotW * 0.56));
+  let barsHtml = "";
+  series.forEach((item, idx) => {
+    const centerX = padLeft + idx * slotW + slotW / 2;
+    const barH = maxVal > 0 ? Math.max(item.value > 0 ? 3 : 0, (item.value / niceMax) * plotH) : 0;
+    const x = centerX - barW / 2;
+    const y = padTop + plotH - barH;
+    const shortLabel = item.label.length > 14 ? `${item.label.slice(0, 12)}…` : item.label;
+    const valueText = Number.isInteger(item.value) ? String(item.value) : String(item.value);
+
+    barsHtml += `
+      <g>
+        <title>${escapeHtml(item.label)}: ${escapeHtml(valueText)} item</title>
+        <rect class="bar-chart-bar" x="${x}" y="${y}" width="${barW}" height="${barH}" rx="6" ry="6" />
+        <text class="bar-chart-value" x="${centerX}" y="${Math.max(padTop - 8, y - 7)}">${escapeHtml(valueText)}</text>
+        <text class="bar-chart-x-label" x="${centerX}" y="${padTop + plotH + 20}">${escapeHtml(shortLabel)}</text>
+      </g>
+    `;
+  });
+
+  container.style.minWidth = `${Math.min(totalW, Math.max(360, series.length * 76 + padLeft + padRight))}px`;
+  container.innerHTML = `
+    <svg class="bar-chart-svg" viewBox="0 0 ${totalW} ${totalH}" role="img" aria-label="Grafik jumlah item per paket laundry">
+      ${gridHtml}
+      <line class="bar-chart-axis-line" x1="${padLeft}" y1="${padTop}" x2="${padLeft}" y2="${padTop + plotH}" />
+      <line class="bar-chart-axis-line" x1="${padLeft}" y1="${padTop + plotH}" x2="${padLeft + plotW}" y2="${padTop + plotH}" />
+      ${barsHtml}
+      <text class="bar-chart-axis-title" x="${padLeft + plotW / 2}" y="${totalH - 12}" text-anchor="middle">Paket Laundry</text>
+      <text class="bar-chart-axis-title" transform="translate(16 ${padTop + plotH / 2}) rotate(-90)" text-anchor="middle">Banyak Item</text>
+    </svg>
+  `;
 }
 
 let scopeResolver = null;
@@ -564,6 +689,7 @@ async function loadBranches() {
   const prevEditPkgBranch = $("edit-package-branch").value;
   const prevPkgListBranch = $("package-list-branch").value;
   const prevReportBranch = $("report-branch").value;
+  const prevDashboardBranch = $("dashboard-branch").value;
 
   const defaultBranchId = branches[0]?.id || "";
   setBranchFieldValue("employee-branch", "employee-branch-trigger", branches.some((b) => b.id === prevEmpBranch) ? prevEmpBranch : defaultBranchId);
@@ -572,6 +698,7 @@ async function loadBranches() {
   setBranchFieldValue("edit-package-branch", "edit-package-branch-trigger", branches.some((b) => b.id === prevEditPkgBranch) ? prevEditPkgBranch : defaultBranchId);
   setBranchFilterValue("package-list-branch", "package-list-branch-trigger", branches.some((b) => b.id === prevPkgListBranch) ? prevPkgListBranch : "");
   setBranchFilterValue("report-branch", "report-branch-trigger", branches.some((b) => b.id === prevReportBranch) ? prevReportBranch : "");
+  setBranchFilterValue("dashboard-branch", "dashboard-branch-trigger", branches.some((b) => b.id === prevDashboardBranch) ? prevDashboardBranch : "");
   scheduleBranchId = branches.some((b) => b.id === scheduleBranchId) ? scheduleBranchId : defaultBranchId;
   setBranchFieldValue("schedule-branch", "schedule-branch-trigger", scheduleBranchId);
 
