@@ -22,6 +22,7 @@ let scheduleBranchId = "";
 let scheduleWeekStart = null;
 let rotationDraftSteps = [];
 let overrideContext = null;
+let preventDoubleShift = true;
 let timePickerState = { hour: "07", minute: "00", onConfirm: null };
 let customDatePickerMode = null;
 let toastTimer = null;
@@ -1774,6 +1775,9 @@ async function loadSchedules() {
   }
   scheduleBranchId = targetBranch;
   setBranchFieldValue("schedule-branch", "schedule-branch-trigger", scheduleBranchId);
+  const currentBranchObj = branches.find((b) => b.id === scheduleBranchId);
+  preventDoubleShift = currentBranchObj?.prevent_double_shift !== false;
+  syncAntiConflictToggleUI();
 
   const [shiftsRes, rotRes, ovrRes] = await Promise.all([
     supabaseClient.from("shifts").select("*").eq("owner_id", owner.id).eq("branch_id", scheduleBranchId).order("start_time").order("name"),
@@ -2106,29 +2110,108 @@ function loadDraftStepsForShift(shiftId) {
   renderRotationDraftSteps();
 }
 
+function syncAntiConflictToggleUI() {
+  const btn = $("anti-conflict-toggle");
+  if (!btn) return;
+  btn.classList.toggle("on", preventDoubleShift);
+  btn.setAttribute("aria-checked", preventDoubleShift ? "true" : "false");
+}
+
+function getOtherShiftConflictsForDate(excludeShiftId, isoDate) {
+  const conflictMap = new Map();
+  shifts.forEach((s) => {
+    if (s.id === excludeShiftId) return;
+    const info = getScheduledForDate(s, isoDate);
+    (info.employeeIds || []).forEach((empId) => {
+      if (!conflictMap.has(empId)) conflictMap.set(empId, []);
+      conflictMap.get(empId).push(s.name);
+    });
+  });
+  return conflictMap;
+}
+
+function findRotationConflict(shiftId, startDateIso, draftSteps) {
+  if (!draftSteps.length) return null;
+  const maxDays = 60;
+  const [sy, sm, sd] = startDateIso.split("-").map(Number);
+  for (let offset = 0; offset < maxDays; offset++) {
+    const d = new Date(Date.UTC(sy, sm - 1, sd + offset));
+    const iso = `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+    const stepIdx = offset % draftSteps.length;
+    const assigned = draftSteps[stepIdx] || [];
+    if (!assigned.length) continue;
+    const conflictMap = getOtherShiftConflictsForDate(shiftId, iso);
+    for (const empId of assigned) {
+      if (conflictMap.has(empId)) {
+        const empName = employeesData.find((e) => e.id === empId)?.name || "Karyawan";
+        const otherShiftNames = conflictMap.get(empId).join(", ");
+        return { empName, iso, otherShiftNames, stepNumber: stepIdx + 1 };
+      }
+    }
+  }
+  return null;
+}
+
+$("anti-conflict-toggle").addEventListener("click", async () => {
+  if (!scheduleBranchId) return;
+  const nextValue = !preventDoubleShift;
+  preventDoubleShift = nextValue;
+  syncAntiConflictToggleUI();
+
+  const { error } = await supabaseClient
+    .from("branches")
+    .update({ prevent_double_shift: nextValue })
+    .eq("id", scheduleBranchId)
+    .eq("owner_id", owner.id);
+  if (error) {
+    preventDoubleShift = !nextValue;
+    syncAntiConflictToggleUI();
+    $("schedule-error").textContent = error.message;
+    return;
+  }
+  const branchObj = branches.find((b) => b.id === scheduleBranchId);
+  if (branchObj) branchObj.prevent_double_shift = nextValue;
+  showToast(nextValue ? "Anti-tabrakan jadwal aktif." : "Anti-tabrakan jadwal dinonaktifkan (double shift diizinkan).");
+});
+
 function renderRotationDraftSteps() {
   const container = $("rotation-steps-list");
   const activeEmps = getBranchActiveEmployees(scheduleBranchId);
+  const shiftId = $("rotation-shift-id").value;
+  const startDateIso = $("rotation-start-date").value;
 
   if (!activeEmps.length) {
     container.innerHTML = `<p class="hint">Belum ada karyawan aktif di cabang ini. Tambahkan karyawan terlebih dahulu.</p>`;
     return;
   }
 
-  container.innerHTML = rotationDraftSteps.map((empIds, idx) => `
-    <div class="rotation-step-card">
-      <div class="rotation-step-head">
-        <span class="rotation-step-title">Kombinasi ${idx + 1}</span>
-        ${rotationDraftSteps.length > 1 ? `<button type="button" class="button ghost compact" data-remove-step="${idx}">Hapus</button>` : ""}
+  container.innerHTML = rotationDraftSteps.map((empIds, idx) => {
+    let conflictMap = new Map();
+    if (preventDoubleShift && startDateIso && /^\d{4}-\d{2}-\d{2}$/.test(startDateIso)) {
+      const [sy, sm, sd] = startDateIso.split("-").map(Number);
+      const stepDate = new Date(Date.UTC(sy, sm - 1, sd + idx));
+      const stepIso = `${stepDate.getUTCFullYear()}-${pad2(stepDate.getUTCMonth() + 1)}-${pad2(stepDate.getUTCDate())}`;
+      conflictMap = getOtherShiftConflictsForDate(shiftId, stepIso);
+    }
+
+    return `
+      <div class="rotation-step-card">
+        <div class="rotation-step-head">
+          <span class="rotation-step-title">Kombinasi ${idx + 1}</span>
+          ${rotationDraftSteps.length > 1 ? `<button type="button" class="button ghost compact" data-remove-step="${idx}">Hapus</button>` : ""}
+        </div>
+        <div class="chips">
+          ${activeEmps.map((emp) => {
+            const selected = empIds.includes(emp.id);
+            const otherShifts = conflictMap.get(emp.id);
+            const locked = preventDoubleShift && !selected && Boolean(otherShifts);
+            const note = otherShifts ? `<span class="chip-note">(${escapeHtml(otherShifts.join(", "))})</span>` : "";
+            return `<button type="button" class="chip ${selected ? "selected" : ""} ${locked ? "conflict-locked" : ""}" data-step-idx="${idx}" data-emp-id="${emp.id}" ${locked ? `data-locked-reason="${escapeHtml(otherShifts.join(", "))}"` : ""}>${escapeHtml(emp.name)} ${note}</button>`;
+          }).join("")}
+        </div>
       </div>
-      <div class="chips">
-        ${activeEmps.map((emp) => {
-          const selected = empIds.includes(emp.id);
-          return `<button type="button" class="chip ${selected ? "selected" : ""}" data-step-idx="${idx}" data-emp-id="${emp.id}">${escapeHtml(emp.name)}</button>`;
-        }).join("")}
-      </div>
-    </div>
-  `).join("");
+    `;
+  }).join("");
 
   container.querySelectorAll("[data-step-idx]").forEach((chip) => {
     chip.addEventListener("click", () => {
@@ -2136,8 +2219,16 @@ function renderRotationDraftSteps() {
       const empId = chip.dataset.empId;
       const list = rotationDraftSteps[idx];
       const pos = list.indexOf(empId);
-      if (pos === -1) list.push(empId);
-      else list.splice(pos, 1);
+      if (pos === -1) {
+        if (chip.dataset.lockedReason) {
+          const empName = activeEmps.find((e) => e.id === empId)?.name || "Karyawan";
+          showToast(`${empName} sudah ada di shift ${chip.dataset.lockedReason} (anti-tabrakan aktif).`, "error");
+          return;
+        }
+        list.push(empId);
+      } else {
+        list.splice(pos, 1);
+      }
       renderRotationDraftSteps();
     });
   });
@@ -2207,6 +2298,13 @@ $("schedule-rotation-form").addEventListener("submit", async (event) => {
   if (!startDate) return $("rotation-error").textContent = "Pilih tanggal mulai rotasi.";
   if (!rotationDraftSteps.length) return $("rotation-error").textContent = "Tambahkan minimal 1 kombinasi karyawan.";
 
+  if (preventDoubleShift) {
+    const conflict = findRotationConflict(shiftId, startDate, rotationDraftSteps);
+    if (conflict) {
+      return $("rotation-error").textContent = `Tabrakan jadwal (anti-tabrakan aktif): ${conflict.empName} pada Pola ${conflict.stepNumber} (${formatShortDate(conflict.iso)}) sudah dijadwalkan di shift ${conflict.otherShiftNames}.`;
+    }
+  }
+
   const button = $("rotation-save");
   setBusy(button, true, "Menyimpan...");
   try {
@@ -2252,17 +2350,34 @@ function renderOverrideChips() {
     return;
   }
   const chosen = overrideContext?.employeeIds || [];
+  const conflictMap = preventDoubleShift
+    ? getOtherShiftConflictsForDate(overrideContext.shiftId, overrideContext.isoDate)
+    : new Map();
+
   container.innerHTML = activeEmps.map((emp) => {
     const selected = chosen.includes(emp.id);
-    return `<button type="button" class="chip ${selected ? "selected" : ""}" data-override-emp="${emp.id}">${escapeHtml(emp.name)}</button>`;
+    const otherShifts = conflictMap.get(emp.id);
+    const locked = preventDoubleShift && !selected && Boolean(otherShifts);
+    const note = otherShifts ? `<span class="chip-note">(${escapeHtml(otherShifts.join(", "))})</span>` : "";
+    return `<button type="button" class="chip ${selected ? "selected" : ""} ${locked ? "conflict-locked" : ""}" data-override-emp="${emp.id}" ${locked ? `data-locked-reason="${escapeHtml(otherShifts.join(", "))}"` : ""}>${escapeHtml(emp.name)} ${note}</button>`;
   }).join("");
   container.querySelectorAll("[data-override-emp]").forEach((chip) => {
     chip.addEventListener("click", () => {
       const id = chip.dataset.overrideEmp;
       const list = overrideContext.employeeIds;
       const pos = list.indexOf(id);
-      if (pos === -1) list.push(id);
-      else list.splice(pos, 1);
+      if (pos === -1) {
+        if (chip.dataset.lockedReason) {
+          const empName = activeEmps.find((e) => e.id === id)?.name || "Karyawan";
+          $("override-error").textContent = `${empName} sudah dijadwalkan di shift ${chip.dataset.lockedReason} pada tanggal ini.`;
+          return;
+        }
+        $("override-error").textContent = "";
+        list.push(id);
+      } else {
+        $("override-error").textContent = "";
+        list.splice(pos, 1);
+      }
       renderOverrideChips();
     });
   });
@@ -2300,6 +2415,18 @@ $("override-modal").addEventListener("click", (e) => {
 $("override-save").addEventListener("click", async () => {
   if (!overrideContext) return;
   $("override-error").textContent = "";
+
+  if (preventDoubleShift) {
+    const conflictMap = getOtherShiftConflictsForDate(overrideContext.shiftId, overrideContext.isoDate);
+    for (const empId of overrideContext.employeeIds) {
+      if (conflictMap.has(empId)) {
+        const empName = employeesData.find((e) => e.id === empId)?.name || "Karyawan";
+        $("override-error").textContent = `Tabrakan jadwal: ${empName} sudah bertugas di shift ${conflictMap.get(empId).join(", ")} pada tanggal ini.`;
+        return;
+      }
+    }
+  }
+
   const button = $("override-save");
   setBusy(button, true, "Menyimpan...");
   try {
