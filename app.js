@@ -15,6 +15,15 @@ let customStatuses = [];
 let editSelectedStatuses = [];
 let editCustomStatuses = [];
 let globalStatusCache = { add: [], edit: [] };
+let shifts = [];
+let shiftRotations = [];
+let shiftOverrides = [];
+let scheduleBranchId = "";
+let scheduleWeekStart = null;
+let rotationDraftSteps = [];
+let overrideContext = null;
+let timePickerState = { hour: "07", minute: "00", onConfirm: null };
+let customDatePickerMode = null;
 let toastTimer = null;
 let realtimeChannel = null;
 const refreshTimers = {};
@@ -35,6 +44,7 @@ const PAGE_TITLES = {
   employees: "Karyawan",
   "employee-add": "Tambah Karyawan",
   "employee-edit": "Edit Karyawan",
+  "schedule-setup": "Atur Rotasi Shift",
   branches: "Cabang",
   "branch-add": "Tambah Cabang",
   "branch-edit": "Edit Cabang",
@@ -47,6 +57,7 @@ const PAGE_TITLES = {
 const NAV_OWNER = {
   "employee-add": "employees",
   "employee-edit": "employees",
+  "schedule-setup": "employees",
   "branch-add": "branches",
   "branch-edit": "branches",
   "package-add": "packages",
@@ -158,7 +169,19 @@ function setupOwnerRealtime() {
       scheduleRefresh("branches", loadBranches);
     })
     .on("postgres_changes", { event: "*", schema: "public", table: "employees", filter: ownerFilter }, () => {
-      scheduleRefresh("employees", () => Promise.all([loadEmployees(), loadDashboard()]));
+      scheduleRefresh("employees", async () => {
+        await Promise.all([loadEmployees(), loadDashboard()]);
+        renderScheduleView();
+      });
+    })
+    .on("postgres_changes", { event: "*", schema: "public", table: "shifts", filter: ownerFilter }, () => {
+      scheduleRefresh("schedules", loadSchedules);
+    })
+    .on("postgres_changes", { event: "*", schema: "public", table: "shift_rotations", filter: ownerFilter }, () => {
+      scheduleRefresh("schedules", loadSchedules);
+    })
+    .on("postgres_changes", { event: "*", schema: "public", table: "shift_overrides", filter: ownerFilter }, () => {
+      scheduleRefresh("schedules", loadSchedules);
     })
     .on("postgres_changes", { event: "*", schema: "public", table: "packages", filter: ownerFilter }, () => {
       scheduleRefresh("packages", () => Promise.all([loadPackages(), loadDashboard()]));
@@ -546,6 +569,8 @@ async function loadBranches() {
   setBranchFieldValue("edit-package-branch", "edit-package-branch-trigger", branches.some((b) => b.id === prevEditPkgBranch) ? prevEditPkgBranch : defaultBranchId);
   setBranchFilterValue("package-list-branch", "package-list-branch-trigger", branches.some((b) => b.id === prevPkgListBranch) ? prevPkgListBranch : "");
   setBranchFilterValue("report-branch", "report-branch-trigger", branches.some((b) => b.id === prevReportBranch) ? prevReportBranch : "");
+  scheduleBranchId = branches.some((b) => b.id === scheduleBranchId) ? scheduleBranchId : defaultBranchId;
+  setBranchFieldValue("schedule-branch", "schedule-branch-trigger", scheduleBranchId);
 
   $("branch-list").innerHTML = branches.map((branch) => {
     const displayLaundryName = branch.laundry_name || laundry.name;
@@ -566,6 +591,7 @@ async function loadBranches() {
 
   await loadGlobalStatuses($("package-branch").value);
   await loadPackages();
+  await loadSchedules();
 }
 
 $("branch-form").addEventListener("submit", async (event) => {
@@ -1418,12 +1444,13 @@ function openDatePicker() {
 }
 
 function closeDatePicker() {
+  customDatePickerMode = null;
   $("date-picker-modal").classList.add("hidden");
 }
 
 function renderDatePickerBody() {
-  const period = $("report-period").value;
-  const selectedVal = $("report-date").value;
+  const period = customDatePickerMode ? "day" : $("report-period").value;
+  const selectedVal = customDatePickerMode ? customDatePickerMode.selectedIso : $("report-date").value;
   const body = $("date-picker-body");
 
   if (period === "month") {
@@ -1473,13 +1500,38 @@ function renderDatePickerBody() {
     <div class="calendar-grid">${cells}</div>
   `;
 
-  body.querySelectorAll("[data-pick-date]").forEach((btn) => {
+  $("date-picker-body").querySelectorAll("[data-pick-date]").forEach((btn) => {
     btn.addEventListener("click", () => {
+      if (customDatePickerMode) {
+        const picked = btn.dataset.pickDate;
+        const cb = customDatePickerMode.onSelect;
+        customDatePickerMode = null;
+        closeDatePicker();
+        cb(picked);
+        return;
+      }
       setReportDateValue(period === "week" ? btn.dataset.pickWeek : btn.dataset.pickDate);
       closeDatePicker();
       loadReport();
     });
   });
+}
+
+function openSingleDatePicker({ title = "Pilih tanggal", selectedIso = "", onSelect }) {
+  const now = new Date();
+  if (selectedIso && /^\d{4}-\d{2}-\d{2}$/.test(selectedIso)) {
+    const [y, m] = selectedIso.split("-").map(Number);
+    pickerViewYear = y;
+    pickerViewMonth = m - 1;
+  } else {
+    pickerViewYear = now.getFullYear();
+    pickerViewMonth = now.getMonth();
+  }
+  customDatePickerMode = { selectedIso, onSelect };
+  $("date-picker-title").textContent = title;
+  $("date-picker-today").textContent = "Hari ini";
+  renderDatePickerBody();
+  $("date-picker-modal").classList.remove("hidden");
 }
 
 $("report-date-trigger").addEventListener("click", openDatePicker);
@@ -1510,6 +1562,14 @@ $("date-picker-next").addEventListener("click", () => {
 });
 
 $("date-picker-today").addEventListener("click", () => {
+  if (customDatePickerMode) {
+    const today = toIsoDate(new Date());
+    const cb = customDatePickerMode.onSelect;
+    customDatePickerMode = null;
+    closeDatePicker();
+    cb(today);
+    return;
+  }
   updateDateInput();
   closeDatePicker();
   loadReport();
@@ -1627,6 +1687,658 @@ $("export-excel").addEventListener("click", () => {
   XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(rows), "Detail");
   XLSX.writeFile(workbook, `laporan-bestlaundry-${new Date().toISOString().slice(0, 10)}.xlsx`);
   showToast("File Excel berhasil diunduh.");
+});
+
+/* ===========================================================
+   JADWAL KERJA KARYAWAN (Rotasi Siklus Otomatis + Override)
+   =========================================================== */
+
+const DAY_NAMES_FULL = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
+const TIME_HOURS = Array.from({ length: 24 }, (_, i) => pad2(i));
+const TIME_MINUTES = ["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"];
+
+function getMondayOfDate(date) {
+  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const day = d.getDay();
+  const diff = (day === 0 ? -6 : 1 - day);
+  d.setDate(d.getDate() + diff);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+function diffDaysIso(fromIso, toIso) {
+  const [fy, fm, fd] = fromIso.split("-").map(Number);
+  const [ty, tm, td] = toIso.split("-").map(Number);
+  const a = Date.UTC(fy, fm - 1, fd);
+  const b = Date.UTC(ty, tm - 1, td);
+  return Math.round((b - a) / 86400000);
+}
+
+function formatShortDate(iso) {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return "Pilih tanggal";
+  const [y, m, d] = iso.split("-").map(Number);
+  return `${d} ${MONTH_SHORT[m - 1]} ${y}`;
+}
+
+function setEmployeeSubtab(tabKey) {
+  document.querySelectorAll("[data-emp-tab]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.empTab === tabKey);
+  });
+  $("employees-tab-list").classList.toggle("hidden", tabKey !== "list");
+  $("employees-tab-schedule").classList.toggle("hidden", tabKey !== "schedule");
+  if (tabKey === "schedule") {
+    loadSchedules();
+  }
+}
+
+document.querySelectorAll("[data-emp-tab]").forEach((btn) => {
+  btn.addEventListener("click", () => setEmployeeSubtab(btn.dataset.empTab));
+});
+
+$("schedule-branch-trigger").addEventListener("click", () => {
+  openBranchPicker("schedule-branch", "schedule-branch-trigger", async (branchId) => {
+    scheduleBranchId = branchId;
+    await loadSchedules();
+  });
+});
+
+$("schedule-prev-week").addEventListener("click", () => {
+  if (!scheduleWeekStart) scheduleWeekStart = getMondayOfDate(new Date());
+  scheduleWeekStart.setDate(scheduleWeekStart.getDate() - 7);
+  renderScheduleView();
+});
+
+$("schedule-next-week").addEventListener("click", () => {
+  if (!scheduleWeekStart) scheduleWeekStart = getMondayOfDate(new Date());
+  scheduleWeekStart.setDate(scheduleWeekStart.getDate() + 7);
+  renderScheduleView();
+});
+
+$("schedule-this-week").addEventListener("click", () => {
+  scheduleWeekStart = getMondayOfDate(new Date());
+  renderScheduleView();
+});
+
+async function loadSchedules() {
+  if (!owner) return;
+  $("schedule-error").textContent = "";
+  if (!scheduleWeekStart) scheduleWeekStart = getMondayOfDate(new Date());
+
+  const targetBranch = scheduleBranchId || branches[0]?.id || "";
+  if (!targetBranch) {
+    shifts = [];
+    shiftRotations = [];
+    shiftOverrides = [];
+    renderScheduleView();
+    return;
+  }
+  scheduleBranchId = targetBranch;
+  setBranchFieldValue("schedule-branch", "schedule-branch-trigger", scheduleBranchId);
+
+  const [shiftsRes, rotRes, ovrRes] = await Promise.all([
+    supabaseClient.from("shifts").select("*").eq("owner_id", owner.id).eq("branch_id", scheduleBranchId).order("start_time").order("name"),
+    supabaseClient.from("shift_rotations").select("*").eq("owner_id", owner.id).eq("branch_id", scheduleBranchId).order("step_order"),
+    supabaseClient.from("shift_overrides").select("*").eq("owner_id", owner.id).eq("branch_id", scheduleBranchId)
+  ]);
+
+  if (shiftsRes.error) {
+    $("schedule-error").textContent = shiftsRes.error.message;
+    return;
+  }
+  shifts = shiftsRes.data || [];
+  shiftRotations = rotRes.data || [];
+  shiftOverrides = ovrRes.data || [];
+  renderScheduleView();
+}
+
+function getBranchActiveEmployees(branchId) {
+  return employeesData.filter((emp) => emp.branch_id === branchId && emp.is_active);
+}
+
+function getEmployeeNamesByIds(ids) {
+  const arr = Array.isArray(ids) ? ids : [];
+  return arr
+    .map((id) => employeesData.find((emp) => emp.id === id)?.name)
+    .filter(Boolean);
+}
+
+function getScheduledForDate(shift, isoDate) {
+  const override = shiftOverrides.find((o) => o.shift_id === shift.id && o.work_date === isoDate);
+  if (override) {
+    return {
+      isOverride: true,
+      stepOrder: null,
+      employeeIds: Array.isArray(override.employee_ids) ? override.employee_ids : [],
+      override
+    };
+  }
+  const steps = shiftRotations
+    .filter((r) => r.shift_id === shift.id)
+    .sort((a, b) => a.step_order - b.step_order);
+  if (!steps.length) {
+    return { isOverride: false, stepOrder: null, employeeIds: [], override: null };
+  }
+  const startIso = shift.cycle_start_date || isoDate;
+  const diff = diffDaysIso(startIso, isoDate);
+  const idx = ((diff % steps.length) + steps.length) % steps.length;
+  const step = steps[idx];
+  return {
+    isOverride: false,
+    stepOrder: step.step_order,
+    employeeIds: Array.isArray(step.employee_ids) ? step.employee_ids : [],
+    override: null
+  };
+}
+
+function renderScheduleView() {
+  if (!scheduleWeekStart) scheduleWeekStart = getMondayOfDate(new Date());
+  const branchSelected = Boolean(scheduleBranchId);
+  $("open-shift-add").disabled = !branchSelected;
+  $("open-schedule-setup").disabled = !branchSelected || !shifts.length;
+
+  // 1. Shift summary cards
+  const summaryEl = $("shift-summary-list");
+  if (!branchSelected) {
+    summaryEl.innerHTML = `<p class="hint">Tambahkan cabang terlebih dahulu untuk mengatur shift.</p>`;
+  } else if (!shifts.length) {
+    summaryEl.innerHTML = `<p class="hint">Belum ada shift di cabang ini. Klik <strong>Tambah shift</strong> untuk membuat shift pertama.</p>`;
+  } else {
+    summaryEl.innerHTML = shifts.map((shift) => {
+      const steps = shiftRotations.filter((r) => r.shift_id === shift.id);
+      const startLabel = shift.cycle_start_date ? formatShortDate(shift.cycle_start_date) : "-";
+      return `
+        <article class="shift-card">
+          <div class="shift-card-head">
+            <div>
+              <div class="shift-card-title">${escapeHtml(shift.name)}</div>
+              <div class="shift-card-time">${escapeHtml(shift.start_time)} – ${escapeHtml(shift.end_time)}</div>
+            </div>
+          </div>
+          <div class="shift-card-meta">
+            ${steps.length ? `Rotasi ${steps.length} kombinasi · Mulai ${escapeHtml(startLabel)}` : "Belum ada kombinasi karyawan"}
+          </div>
+          <div class="shift-card-actions">
+            <button type="button" class="button primary compact" data-rotate-shift="${shift.id}">Atur rotasi</button>
+            <button type="button" class="button secondary compact" data-edit-shift="${shift.id}">Edit</button>
+            <button type="button" class="button ghost compact" data-delete-shift="${shift.id}">Hapus</button>
+          </div>
+        </article>
+      `;
+    }).join("");
+
+    summaryEl.querySelectorAll("[data-rotate-shift]").forEach((btn) => {
+      btn.addEventListener("click", () => openScheduleSetup(btn.dataset.rotateShift));
+    });
+    summaryEl.querySelectorAll("[data-edit-shift]").forEach((btn) => {
+      btn.addEventListener("click", () => openShiftModal(btn.dataset.editShift));
+    });
+    summaryEl.querySelectorAll("[data-delete-shift]").forEach((btn) => {
+      btn.addEventListener("click", () => confirmDeleteShift(btn.dataset.deleteShift));
+    });
+  }
+
+  // 2. Weekly schedule table
+  const sunday = new Date(scheduleWeekStart);
+  sunday.setDate(scheduleWeekStart.getDate() + 6);
+  $("schedule-week-label").textContent = `${scheduleWeekStart.getDate()} ${MONTH_SHORT[scheduleWeekStart.getMonth()]} – ${sunday.getDate()} ${MONTH_SHORT[sunday.getMonth()]} ${sunday.getFullYear()}`;
+
+  const headEl = $("schedule-table-head");
+  const bodyEl = $("schedule-table-body");
+
+  if (!shifts.length) {
+    headEl.innerHTML = `<tr><th>Tanggal</th><th>Jadwal</th></tr>`;
+    bodyEl.innerHTML = `<tr><td colspan="2" class="empty-cell">Belum ada shift pada cabang ini.</td></tr>`;
+    return;
+  }
+
+  headEl.innerHTML = `<tr><th>Tanggal</th>${shifts.map((s) => `<th>${escapeHtml(s.name)}<br><span class="hint">${escapeHtml(s.start_time)}–${escapeHtml(s.end_time)}</span></th>`).join("")}</tr>`;
+
+  const todayIso = toIsoDate(new Date());
+  let rowsHtml = "";
+  for (let i = 0; i < 7; i++) {
+    const dayDate = new Date(scheduleWeekStart);
+    dayDate.setDate(scheduleWeekStart.getDate() + i);
+    const iso = toIsoDate(dayDate);
+    const dayName = DAY_NAMES_FULL[dayDate.getDay()];
+    const isToday = iso === todayIso;
+    const dateLabel = `${dayDate.getDate()} ${MONTH_SHORT[dayDate.getMonth()]}`;
+
+    const cellsHtml = shifts.map((shift) => {
+      const info = getScheduledForDate(shift, iso);
+      const names = getEmployeeNamesByIds(info.employeeIds);
+      const displayNames = names.length ? names.map(escapeHtml).join(", ") : `<span class="hint">Belum diatur</span>`;
+      const meta = info.isOverride
+        ? `<span class="override-badge">Khusus</span>`
+        : info.stepOrder
+          ? `Pola ${info.stepOrder}`
+          : "";
+      return `
+        <td>
+          <button type="button" class="schedule-cell-btn" data-override-shift="${shift.id}" data-override-date="${iso}">
+            <span class="schedule-cell-names">${displayNames}</span>
+            ${meta ? `<span class="schedule-cell-meta">${meta}</span>` : ""}
+          </button>
+        </td>
+      `;
+    }).join("");
+
+    rowsHtml += `
+      <tr class="${isToday ? "schedule-today-row" : ""}">
+        <td>
+          <span class="schedule-date-main">${escapeHtml(dayName)}${isToday ? " · Hari ini" : ""}</span>
+          <span class="schedule-date-sub">${escapeHtml(dateLabel)}</span>
+        </td>
+        ${cellsHtml}
+      </tr>
+    `;
+  }
+  bodyEl.innerHTML = rowsHtml;
+
+  bodyEl.querySelectorAll("[data-override-shift]").forEach((btn) => {
+    btn.addEventListener("click", () => openOverrideModal(btn.dataset.overrideShift, btn.dataset.overrideDate));
+  });
+}
+
+/* Custom Time Picker (Zero native clock picker) */
+function renderTimePickerLists() {
+  $("time-picker-preview").textContent = `${timePickerState.hour}:${timePickerState.minute}`;
+  const hourEl = $("time-hour-list");
+  const minEl = $("time-minute-list");
+
+  hourEl.innerHTML = TIME_HOURS.map((h) => `<button type="button" class="time-option ${h === timePickerState.hour ? "selected" : ""}" data-pick-hour="${h}">${h}</button>`).join("");
+  minEl.innerHTML = TIME_MINUTES.map((m) => `<button type="button" class="time-option ${m === timePickerState.minute ? "selected" : ""}" data-pick-minute="${m}">${m}</button>`).join("");
+
+  hourEl.querySelectorAll("[data-pick-hour]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      timePickerState.hour = btn.dataset.pickHour;
+      renderTimePickerLists();
+    });
+  });
+  minEl.querySelectorAll("[data-pick-minute]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      timePickerState.minute = btn.dataset.pickMinute;
+      renderTimePickerLists();
+    });
+  });
+}
+
+function openTimePicker(title, currentValue, onConfirm) {
+  const [h = "07", m = "00"] = String(currentValue || "07:00").split(":");
+  timePickerState = {
+    hour: TIME_HOURS.includes(h) ? h : "07",
+    minute: TIME_MINUTES.includes(m) ? m : "00",
+    onConfirm
+  };
+  $("time-picker-title").textContent = title;
+  renderTimePickerLists();
+  $("time-picker-modal").classList.remove("hidden");
+}
+
+function closeTimePicker() {
+  $("time-picker-modal").classList.add("hidden");
+  timePickerState.onConfirm = null;
+}
+
+$("time-picker-close").addEventListener("click", closeTimePicker);
+$("time-picker-cancel").addEventListener("click", closeTimePicker);
+$("time-picker-modal").addEventListener("click", (e) => {
+  if (e.target === $("time-picker-modal")) closeTimePicker();
+});
+$("time-picker-confirm").addEventListener("click", () => {
+  const value = `${timePickerState.hour}:${timePickerState.minute}`;
+  const cb = timePickerState.onConfirm;
+  closeTimePicker();
+  if (cb) cb(value);
+});
+
+/* Shift Add/Edit Modal */
+function setShiftTimeField(inputId, triggerId, value) {
+  $(inputId).value = value;
+  $(triggerId).textContent = value;
+}
+
+function openShiftModal(shiftId = "") {
+  $("shift-modal-error").textContent = "";
+  const existing = shiftId ? shifts.find((s) => s.id === shiftId) : null;
+  $("shift-modal-title").textContent = existing ? "Edit shift" : "Tambah shift";
+  $("shift-edit-id").value = existing ? existing.id : "";
+  $("shift-name").value = existing ? existing.name : "";
+  setShiftTimeField("shift-start-time", "shift-start-trigger", existing ? existing.start_time : "07:00");
+  setShiftTimeField("shift-end-time", "shift-end-trigger", existing ? existing.end_time : "13:00");
+  $("shift-modal").classList.remove("hidden");
+  setTimeout(() => $("shift-name").focus(), 40);
+}
+
+function closeShiftModal() {
+  $("shift-modal").classList.add("hidden");
+}
+
+$("open-shift-add").addEventListener("click", () => openShiftModal(""));
+$("shift-modal-close").addEventListener("click", closeShiftModal);
+$("shift-modal-cancel").addEventListener("click", closeShiftModal);
+$("shift-modal").addEventListener("click", (e) => {
+  if (e.target === $("shift-modal")) closeShiftModal();
+});
+$("shift-start-trigger").addEventListener("click", () => {
+  openTimePicker("Pilih jam mulai", $("shift-start-time").value, (val) => setShiftTimeField("shift-start-time", "shift-start-trigger", val));
+});
+$("shift-end-trigger").addEventListener("click", () => {
+  openTimePicker("Pilih jam selesai", $("shift-end-time").value, (val) => setShiftTimeField("shift-end-time", "shift-end-trigger", val));
+});
+
+$("shift-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("shift-modal-error").textContent = "";
+  const shiftId = $("shift-edit-id").value;
+  const name = $("shift-name").value.trim();
+  const startTime = $("shift-start-time").value;
+  const endTime = $("shift-end-time").value;
+  if (!name || !scheduleBranchId) return $("shift-modal-error").textContent = "Nama shift wajib diisi.";
+
+  const button = $("shift-submit");
+  setBusy(button, true, "Menyimpan...");
+  try {
+    if (shiftId) {
+      const { error } = await supabaseClient
+        .from("shifts")
+        .update({ name, start_time: startTime, end_time: endTime })
+        .eq("id", shiftId)
+        .eq("owner_id", owner.id);
+      if (error) return $("shift-modal-error").textContent = error.message;
+      showToast(`Shift "${name}" diperbarui.`);
+    } else {
+      const { error } = await supabaseClient
+        .from("shifts")
+        .insert({
+          owner_id: owner.id,
+          branch_id: scheduleBranchId,
+          name,
+          start_time: startTime,
+          end_time: endTime,
+          cycle_start_date: toIsoDate(new Date())
+        });
+      if (error) return $("shift-modal-error").textContent = error.message;
+      showToast(`Shift "${name}" ditambahkan.`);
+    }
+    closeShiftModal();
+    await loadSchedules();
+  } finally {
+    setBusy(button, false);
+  }
+});
+
+async function confirmDeleteShift(shiftId) {
+  const shift = shifts.find((s) => s.id === shiftId);
+  if (!shift) return;
+  const confirmed = await showConfirm({
+    title: "Hapus shift?",
+    message: `Shift "${shift.name}" (${shift.start_time}–${shift.end_time}) beserta pola rotasinya akan dihapus.`,
+    confirmText: "Ya, hapus",
+    danger: true
+  });
+  if (!confirmed) return;
+  const { error } = await supabaseClient.from("shifts").delete().eq("id", shiftId).eq("owner_id", owner.id);
+  if (error) return $("schedule-error").textContent = error.message;
+  await loadSchedules();
+  showToast(`Shift "${shift.name}" dihapus.`);
+}
+
+/* Rotation Setup Page */
+function setRotationShiftField(shiftId) {
+  const options = shifts.map((s) => ({ value: s.id, label: s.name, sublabel: `${s.start_time} – ${s.end_time}` }));
+  setOptionFieldValue("rotation-shift-id", "rotation-shift-trigger", options, shiftId, "Pilih shift");
+}
+
+function setRotationStartDateField(iso) {
+  $("rotation-start-date").value = iso;
+  $("rotation-start-date-trigger").textContent = formatShortDate(iso);
+}
+
+function loadDraftStepsForShift(shiftId) {
+  const shift = shifts.find((s) => s.id === shiftId);
+  setRotationStartDateField(shift?.cycle_start_date || toIsoDate(new Date()));
+  const existingSteps = shiftRotations
+    .filter((r) => r.shift_id === shiftId)
+    .sort((a, b) => a.step_order - b.step_order);
+  rotationDraftSteps = existingSteps.length
+    ? existingSteps.map((s) => [...(s.employee_ids || [])])
+    : [[]];
+  renderRotationDraftSteps();
+}
+
+function renderRotationDraftSteps() {
+  const container = $("rotation-steps-list");
+  const activeEmps = getBranchActiveEmployees(scheduleBranchId);
+
+  if (!activeEmps.length) {
+    container.innerHTML = `<p class="hint">Belum ada karyawan aktif di cabang ini. Tambahkan karyawan terlebih dahulu.</p>`;
+    return;
+  }
+
+  container.innerHTML = rotationDraftSteps.map((empIds, idx) => `
+    <div class="rotation-step-card">
+      <div class="rotation-step-head">
+        <span class="rotation-step-title">Kombinasi ${idx + 1}</span>
+        ${rotationDraftSteps.length > 1 ? `<button type="button" class="button ghost compact" data-remove-step="${idx}">Hapus</button>` : ""}
+      </div>
+      <div class="chips">
+        ${activeEmps.map((emp) => {
+          const selected = empIds.includes(emp.id);
+          return `<button type="button" class="chip ${selected ? "selected" : ""}" data-step-idx="${idx}" data-emp-id="${emp.id}">${escapeHtml(emp.name)}</button>`;
+        }).join("")}
+      </div>
+    </div>
+  `).join("");
+
+  container.querySelectorAll("[data-step-idx]").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      const idx = Number(chip.dataset.stepIdx);
+      const empId = chip.dataset.empId;
+      const list = rotationDraftSteps[idx];
+      const pos = list.indexOf(empId);
+      if (pos === -1) list.push(empId);
+      else list.splice(pos, 1);
+      renderRotationDraftSteps();
+    });
+  });
+
+  container.querySelectorAll("[data-remove-step]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      rotationDraftSteps.splice(Number(btn.dataset.removeStep), 1);
+      renderRotationDraftSteps();
+    });
+  });
+}
+
+function openScheduleSetup(shiftId = "") {
+  $("rotation-error").textContent = "";
+  const chosenId = shiftId || shifts[0]?.id || "";
+  if (!chosenId) {
+    $("schedule-error").textContent = "Tambahkan minimal 1 shift terlebih dahulu.";
+    return;
+  }
+  setRotationShiftField(chosenId);
+  loadDraftStepsForShift(chosenId);
+  navigateTo("schedule-setup");
+}
+
+$("open-schedule-setup").addEventListener("click", () => openScheduleSetup(""));
+$("schedule-setup-back").addEventListener("click", () => {
+  navigateTo("employees");
+  setEmployeeSubtab("schedule");
+});
+$("rotation-cancel").addEventListener("click", () => {
+  navigateTo("employees");
+  setEmployeeSubtab("schedule");
+});
+
+$("rotation-shift-trigger").addEventListener("click", () => {
+  const options = shifts.map((s) => ({ value: s.id, label: s.name, sublabel: `${s.start_time} – ${s.end_time}` }));
+  openOptionPicker({
+    title: "Pilih shift",
+    options,
+    selectedValue: $("rotation-shift-id").value,
+    onSelect: (shiftId) => {
+      setRotationShiftField(shiftId);
+      loadDraftStepsForShift(shiftId);
+    }
+  });
+});
+
+$("rotation-start-date-trigger").addEventListener("click", () => {
+  openSingleDatePicker({
+    title: "Tanggal mulai rotasi",
+    selectedIso: $("rotation-start-date").value,
+    onSelect: (iso) => setRotationStartDateField(iso)
+  });
+});
+
+$("add-rotation-step").addEventListener("click", () => {
+  rotationDraftSteps.push([]);
+  renderRotationDraftSteps();
+});
+
+$("schedule-rotation-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("rotation-error").textContent = "";
+  const shiftId = $("rotation-shift-id").value;
+  const startDate = $("rotation-start-date").value;
+  if (!shiftId) return $("rotation-error").textContent = "Pilih shift terlebih dahulu.";
+  if (!startDate) return $("rotation-error").textContent = "Pilih tanggal mulai rotasi.";
+  if (!rotationDraftSteps.length) return $("rotation-error").textContent = "Tambahkan minimal 1 kombinasi karyawan.";
+
+  const button = $("rotation-save");
+  setBusy(button, true, "Menyimpan...");
+  try {
+    const { error: shiftUpdateErr } = await supabaseClient
+      .from("shifts")
+      .update({ cycle_start_date: startDate })
+      .eq("id", shiftId)
+      .eq("owner_id", owner.id);
+    if (shiftUpdateErr) return $("rotation-error").textContent = shiftUpdateErr.message;
+
+    const { error: delErr } = await supabaseClient
+      .from("shift_rotations")
+      .delete()
+      .eq("shift_id", shiftId)
+      .eq("owner_id", owner.id);
+    if (delErr) return $("rotation-error").textContent = delErr.message;
+
+    const rows = rotationDraftSteps.map((empIds, idx) => ({
+      owner_id: owner.id,
+      branch_id: scheduleBranchId,
+      shift_id: shiftId,
+      step_order: idx + 1,
+      employee_ids: empIds
+    }));
+    const { error: insErr } = await supabaseClient.from("shift_rotations").insert(rows);
+    if (insErr) return $("rotation-error").textContent = insErr.message;
+
+    await loadSchedules();
+    navigateTo("employees");
+    setEmployeeSubtab("schedule");
+    showToast(`Pola rotasi (${rows.length} kombinasi) berhasil disimpan.`);
+  } finally {
+    setBusy(button, false);
+  }
+});
+
+/* Single-Day Override Modal */
+function renderOverrideChips() {
+  const container = $("override-employee-chips");
+  const activeEmps = getBranchActiveEmployees(scheduleBranchId);
+  if (!activeEmps.length) {
+    container.innerHTML = `<p class="hint">Belum ada karyawan aktif di cabang ini.</p>`;
+    return;
+  }
+  const chosen = overrideContext?.employeeIds || [];
+  container.innerHTML = activeEmps.map((emp) => {
+    const selected = chosen.includes(emp.id);
+    return `<button type="button" class="chip ${selected ? "selected" : ""}" data-override-emp="${emp.id}">${escapeHtml(emp.name)}</button>`;
+  }).join("");
+  container.querySelectorAll("[data-override-emp]").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      const id = chip.dataset.overrideEmp;
+      const list = overrideContext.employeeIds;
+      const pos = list.indexOf(id);
+      if (pos === -1) list.push(id);
+      else list.splice(pos, 1);
+      renderOverrideChips();
+    });
+  });
+}
+
+function openOverrideModal(shiftId, isoDate) {
+  const shift = shifts.find((s) => s.id === shiftId);
+  if (!shift) return;
+  const info = getScheduledForDate(shift, isoDate);
+  overrideContext = {
+    shiftId,
+    isoDate,
+    existingOverrideId: info.override?.id || null,
+    employeeIds: [...info.employeeIds]
+  };
+  $("override-error").textContent = "";
+  $("override-modal-title").textContent = `${shift.name} (${shift.start_time}–${shift.end_time})`;
+  $("override-modal-subtitle").textContent = `Ubah khusus tanggal ${formatShortDate(isoDate)} tanpa memengaruhi pola rotasi hari lain.`;
+  $("override-reset").classList.toggle("hidden", !info.isOverride);
+  renderOverrideChips();
+  $("override-modal").classList.remove("hidden");
+}
+
+function closeOverrideModal() {
+  $("override-modal").classList.add("hidden");
+  overrideContext = null;
+}
+
+$("override-modal-close").addEventListener("click", closeOverrideModal);
+$("override-cancel").addEventListener("click", closeOverrideModal);
+$("override-modal").addEventListener("click", (e) => {
+  if (e.target === $("override-modal")) closeOverrideModal();
+});
+
+$("override-save").addEventListener("click", async () => {
+  if (!overrideContext) return;
+  $("override-error").textContent = "";
+  const button = $("override-save");
+  setBusy(button, true, "Menyimpan...");
+  try {
+    const payload = {
+      owner_id: owner.id,
+      branch_id: scheduleBranchId,
+      shift_id: overrideContext.shiftId,
+      work_date: overrideContext.isoDate,
+      employee_ids: overrideContext.employeeIds
+    };
+    const { error } = await supabaseClient
+      .from("shift_overrides")
+      .upsert(payload, { onConflict: "shift_id,work_date" });
+    if (error) return $("override-error").textContent = error.message;
+    closeOverrideModal();
+    await loadSchedules();
+    showToast("Jadwal khusus tanggal tersebut berhasil disimpan.");
+  } finally {
+    setBusy(button, false);
+  }
+});
+
+$("override-reset").addEventListener("click", async () => {
+  if (!overrideContext?.existingOverrideId) return;
+  const button = $("override-reset");
+  setBusy(button, true, "Memproses...");
+  try {
+    const { error } = await supabaseClient
+      .from("shift_overrides")
+      .delete()
+      .eq("id", overrideContext.existingOverrideId)
+      .eq("owner_id", owner.id);
+    if (error) return $("override-error").textContent = error.message;
+    closeOverrideModal();
+    await loadSchedules();
+    showToast("Jadwal dikembalikan ke pola rotasi otomatis.");
+  } finally {
+    setBusy(button, false);
+  }
 });
 
 updateDateInput();

@@ -130,23 +130,105 @@
 
       <section id="page-employees" class="page hidden">
         <div id="employee-branch-notice" class="notice hidden">
-          <span>Belum ada cabang. Tambah cabang terlebih dahulu sebelum membuat akun karyawan.</span>
+          <span>Belum ada cabang. Tambah cabang terlebih dahulu sebelum menambah karyawan atau mengatur jadwal.</span>
           <button type="button" class="button secondary compact" data-go-page="branches">Tambah cabang</button>
         </div>
+        <div class="subtabs" role="tablist" aria-label="Menu karyawan">
+          <button type="button" class="subtab active" data-emp-tab="list">Daftar Karyawan</button>
+          <button type="button" class="subtab" data-emp-tab="schedule">Jadwal Kerja</button>
+        </div>
+
+        <div id="employees-tab-list" class="subtab-panel">
+          <article class="card">
+            <div class="card-heading">
+              <h3>Daftar karyawan</h3>
+              <button id="open-employee-add" type="button" class="button primary compact">Tambah karyawan</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Nama</th><th>Cabang</th><th>Status</th><th>Aksi</th></tr>
+                </thead>
+                <tbody id="employee-list"></tbody>
+              </table>
+            </div>
+            <p id="employee-error" class="error"></p>
+          </article>
+        </div>
+
+        <div id="employees-tab-schedule" class="subtab-panel hidden">
+          <article class="card">
+            <div class="card-heading">
+              <div>
+                <h3>Shift & Pola Rotasi</h3>
+                <p class="card-subtitle compact-sub">Atur shift dan kombinasi karyawan yang berulang otomatis.</p>
+              </div>
+              <div class="heading-actions">
+                <div class="inline-filter">
+                  <input type="hidden" id="schedule-branch">
+                  <button type="button" id="schedule-branch-trigger" class="select-trigger compact-trigger">Pilih cabang</button>
+                </div>
+                <button id="open-shift-add" type="button" class="button secondary compact">Tambah shift</button>
+                <button id="open-schedule-setup" type="button" class="button primary compact">Atur shift</button>
+              </div>
+            </div>
+            <div id="shift-summary-list" class="shift-cards"></div>
+            <p id="schedule-error" class="error"></p>
+          </article>
+
+          <article class="card">
+            <div class="card-heading">
+              <div>
+                <h3>Jadwal Mingguan Otomatis</h3>
+                <p class="card-subtitle compact-sub">Klik sel jadwal untuk ubah khusus 1 tanggal tanpa merusak pola rotasi.</p>
+              </div>
+              <div class="week-nav">
+                <button id="schedule-prev-week" type="button" class="date-nav-btn" aria-label="Minggu sebelumnya">‹</button>
+                <button id="schedule-this-week" type="button" class="button secondary compact">Minggu ini</button>
+                <button id="schedule-next-week" type="button" class="date-nav-btn" aria-label="Minggu berikutnya">›</button>
+              </div>
+            </div>
+            <div id="schedule-week-label" class="week-range-label"></div>
+            <div class="table-wrap">
+              <table>
+                <thead id="schedule-table-head"></thead>
+                <tbody id="schedule-table-body"></tbody>
+              </table>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section id="page-schedule-setup" class="page hidden">
+        <div class="page-back">
+          <button type="button" class="button ghost compact" id="schedule-setup-back">← Kembali ke Jadwal kerja</button>
+        </div>
         <article class="card">
-          <div class="card-heading">
-            <h3>Daftar karyawan</h3>
-            <button id="open-employee-add" type="button" class="button primary compact">Tambah karyawan</button>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr><th>Nama</th><th>Cabang</th><th>Status</th><th>Aksi</th></tr>
-              </thead>
-              <tbody id="employee-list"></tbody>
-            </table>
-          </div>
-          <p id="employee-error" class="error"></p>
+          <h3>Atur rotasi shift</h3>
+          <p class="card-subtitle">Susun urutan kombinasi karyawan. Setelah kombinasi terakhir, jadwal otomatis berulang kembali ke kombinasi pertama.</p>
+          <form id="schedule-rotation-form" class="form-grid">
+            <label>Shift
+              <input type="hidden" id="rotation-shift-id">
+              <button type="button" id="rotation-shift-trigger" class="select-trigger placeholder">Pilih shift</button>
+            </label>
+            <label>Tanggal mulai rotasi
+              <input type="hidden" id="rotation-start-date">
+              <button type="button" id="rotation-start-date-trigger" class="select-trigger">Pilih tanggal</button>
+            </label>
+            <div class="form-span-full rotation-builder">
+              <div class="rotation-builder-header">
+                <span class="status-group-title">Urutan kombinasi karyawan</span>
+                <button type="button" id="add-rotation-step" class="button secondary compact">+ Tambah kombinasi</button>
+              </div>
+              <p class="hint">Klik nama karyawan pada setiap kombinasi untuk memilih siapa yang bertugas di hari tersebut.</p>
+              <div id="rotation-steps-list" class="rotation-steps"></div>
+            </div>
+            <div class="form-actions">
+              <button id="rotation-save" class="button primary" type="submit">Simpan rotasi</button>
+              <button type="button" id="rotation-cancel" class="button secondary">Batal</button>
+            </div>
+          </form>
+          <p id="rotation-error" class="error"></p>
         </article>
       </section>
 
@@ -519,6 +601,80 @@
       <div class="date-picker-footer">
         <button id="date-picker-today" class="button secondary compact" type="button">Hari ini</button>
         <button id="date-picker-done" class="button ghost compact" type="button">Tutup</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Shift Add/Edit Modal -->
+  <div id="shift-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="shift-modal-title">
+    <section class="modal-card picker-modal-card">
+      <div class="picker-header">
+        <h3 id="shift-modal-title">Tambah shift</h3>
+        <button id="shift-modal-close" class="picker-close" type="button" aria-label="Tutup">×</button>
+      </div>
+      <form id="shift-form" class="form-grid setup-form">
+        <input type="hidden" id="shift-edit-id">
+        <label>Nama shift
+          <input id="shift-name" required maxlength="60" placeholder="Contoh: Pagi Siang">
+        </label>
+        <div class="form-grid">
+          <label>Jam mulai
+            <input type="hidden" id="shift-start-time" value="07:00">
+            <button type="button" id="shift-start-trigger" class="select-trigger">07:00</button>
+          </label>
+          <label>Jam selesai
+            <input type="hidden" id="shift-end-time" value="13:00">
+            <button type="button" id="shift-end-trigger" class="select-trigger">13:00</button>
+          </label>
+        </div>
+        <p id="shift-modal-error" class="error"></p>
+        <div class="modal-actions">
+          <button id="shift-modal-cancel" class="button secondary" type="button">Batal</button>
+          <button id="shift-submit" class="button primary" type="submit">Simpan shift</button>
+        </div>
+      </form>
+    </section>
+  </div>
+
+  <!-- Custom Time Picker Modal (No native clock picker) -->
+  <div id="time-picker-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="time-picker-title">
+    <section class="modal-card picker-modal-card time-picker-card">
+      <div class="picker-header">
+        <h3 id="time-picker-title">Pilih jam</h3>
+        <button id="time-picker-close" class="picker-close" type="button" aria-label="Tutup">×</button>
+      </div>
+      <div id="time-picker-preview" class="time-preview">07:00</div>
+      <div class="time-picker-columns">
+        <div class="time-col">
+          <span class="time-col-label">Jam</span>
+          <div id="time-hour-list" class="time-scroll-list"></div>
+        </div>
+        <div class="time-col">
+          <span class="time-col-label">Menit</span>
+          <div id="time-minute-list" class="time-scroll-list"></div>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button id="time-picker-cancel" class="button secondary" type="button">Batal</button>
+        <button id="time-picker-confirm" class="button primary" type="button">Pilih jam</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Single-Day Override Modal -->
+  <div id="override-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="override-modal-title">
+    <section class="modal-card picker-modal-card">
+      <div class="picker-header">
+        <h3 id="override-modal-title">Ubah jadwal khusus</h3>
+        <button id="override-modal-close" class="picker-close" type="button" aria-label="Tutup">×</button>
+      </div>
+      <p id="override-modal-subtitle" class="hint"></p>
+      <div id="override-employee-chips" class="chips"></div>
+      <p id="override-error" class="error"></p>
+      <div class="modal-actions stacked">
+        <button id="override-save" class="button primary" type="button">Simpan untuk tanggal ini</button>
+        <button id="override-reset" class="button secondary hidden" type="button">Kembalikan ke pola rotasi</button>
+        <button id="override-cancel" class="button ghost" type="button">Batal</button>
       </div>
     </section>
   </div>
