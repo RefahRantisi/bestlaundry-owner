@@ -2045,9 +2045,230 @@ function buildShiftWorksheet(rows) {
   });
 }
 
+function escapeXml(str) {
+  return String(str ?? "").replace(/[<>&'"]/g, (ch) => ({
+    "<": "&lt;",
+    ">": "&gt;",
+    "&": "&amp;",
+    "'": "&apos;",
+    '"': "&quot;"
+  }[ch]));
+}
+
+function buildBarChartDataRows(rows) {
+  const map = new Map();
+  rows.forEach((row) => {
+    const label = String(row.packages?.name || "Tanpa Paket").trim();
+    const key = label.toLowerCase();
+    if (!map.has(key)) map.set(key, { label, items: 0 });
+    map.get(key).items += Number(row.item_count || 0);
+  });
+
+  const series = Array.from(map.values())
+    .map((item) => ({
+      Paket: item.label,
+      "Banyak Item": Math.round(item.items * 100) / 100
+    }))
+    .filter((item) => item["Banyak Item"] >= 1)
+    .sort((a, b) => b["Banyak Item"] - a["Banyak Item"]);
+
+  return series;
+}
+
+async function exportWorkbookWithBarChart(workbook, fileName, chartSheetIndex, chartSheetName, chartRowCount, chartTitle) {
+  if (!window.JSZip || chartRowCount < 1) {
+    XLSX.writeFile(workbook, fileName);
+    return;
+  }
+
+  const xlsxBuffer = XLSX.write(workbook, { bookType: "xlsx", type: "array" });
+  const zip = await window.JSZip.loadAsync(xlsxBuffer);
+  const sheetPath = `xl/worksheets/sheet${chartSheetIndex}.xml`;
+  const sheetXmlFile = zip.file(sheetPath);
+  if (!sheetXmlFile) {
+    XLSX.writeFile(workbook, fileName);
+    return;
+  }
+
+  const lastRow = chartRowCount + 1;
+  const escapedSheet = escapeXml(`'${chartSheetName.replace(/'/g, "''")}'`);
+  const escapedTitle = escapeXml(chartTitle);
+
+  const chartXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <c:lang val="id-ID"/>
+  <c:chart>
+    <c:title>
+      <c:tx>
+        <c:rich>
+          <a:bodyPr/>
+          <a:lstStyle/>
+          <a:p>
+            <a:pPr><a:defRPr b="1" sz="1300"/></a:pPr>
+            <a:r><a:rPr lang="id-ID" b="1" sz="1300"/><a:t>${escapedTitle}</a:t></a:r>
+          </a:p>
+        </c:rich>
+      </c:tx>
+      <c:overlay val="0"/>
+    </c:title>
+    <c:plotArea>
+      <c:layout/>
+      <c:barChart>
+        <c:barDir val="col"/>
+        <c:grouping val="clustered"/>
+        <c:varyColors val="0"/>
+        <c:ser>
+          <c:idx val="0"/>
+          <c:order val="0"/>
+          <c:tx>
+            <c:strRef>
+              <c:f>${escapedSheet}!$B$1</c:f>
+            </c:strRef>
+          </c:tx>
+          <c:spPr>
+            <a:solidFill><a:srgbClr val="0F6285"/></a:solidFill>
+            <a:ln><a:noFill/></a:ln>
+          </c:spPr>
+          <c:dLbls>
+            <c:showLegendKey val="0"/>
+            <c:showVal val="1"/>
+            <c:showCatName val="0"/>
+            <c:showSerName val="0"/>
+            <c:showPercent val="0"/>
+          </c:dLbls>
+          <c:cat>
+            <c:strRef>
+              <c:f>${escapedSheet}!$A$2:$A$${lastRow}</c:f>
+            </c:strRef>
+          </c:cat>
+          <c:val>
+            <c:numRef>
+              <c:f>${escapedSheet}!$B$2:$B$${lastRow}</c:f>
+            </c:numRef>
+          </c:val>
+        </c:ser>
+        <c:axId val="1001"/>
+        <c:axId val="1002"/>
+      </c:barChart>
+      <c:catAx>
+        <c:axId val="1001"/>
+        <c:scaling><c:orientation val="minMax"/></c:scaling>
+        <c:delete val="0"/>
+        <c:axPos val="b"/>
+        <c:title>
+          <c:tx>
+            <c:rich>
+              <a:bodyPr/><a:lstStyle/>
+              <a:p><a:r><a:rPr lang="id-ID" sz="1000" b="1"/><a:t>Paket Laundry</a:t></a:r></a:p>
+            </c:rich>
+          </c:tx>
+          <c:overlay val="0"/>
+        </c:title>
+        <c:tickLblPos val="nextTo"/>
+        <c:crossAx val="1002"/>
+        <c:crosses val="autoZero"/>
+      </c:catAx>
+      <c:valAx>
+        <c:axId val="1002"/>
+        <c:scaling><c:orientation val="minMax"/><c:min val="0"/></c:scaling>
+        <c:delete val="0"/>
+        <c:axPos val="l"/>
+        <c:majorGridlines/>
+        <c:title>
+          <c:tx>
+            <c:rich>
+              <a:bodyPr/><a:lstStyle/>
+              <a:p><a:r><a:rPr lang="id-ID" sz="1000" b="1"/><a:t>Banyak Item</a:t></a:r></a:p>
+            </c:rich>
+          </c:tx>
+          <c:overlay val="0"/>
+        </c:title>
+        <c:tickLblPos val="nextTo"/>
+        <c:crossAx val="1001"/>
+        <c:crosses val="autoZero"/>
+        <c:crossBetween val="between"/>
+      </c:valAx>
+    </c:plotArea>
+    <c:legend>
+      <c:legendPos val="b"/>
+      <c:overlay val="0"/>
+    </c:legend>
+    <c:plotVisOnly val="1"/>
+  </c:chart>
+</c:chartSpace>`;
+
+  const drawingXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+  <xdr:twoCellAnchor>
+    <xdr:from><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>
+    <xdr:to><xdr:col>13</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>20</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>
+    <xdr:graphicFrame macro="">
+      <xdr:nvGraphicFramePr>
+        <xdr:cNvPr id="2" name="Bar Chart Paket"/>
+        <xdr:cNvGraphicFramePr/>
+      </xdr:nvGraphicFramePr>
+      <xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>
+      <a:graphic>
+        <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">
+          <c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId1"/>
+        </a:graphicData>
+      </a:graphic>
+    </xdr:graphicFrame>
+    <xdr:clientData/>
+  </xdr:twoCellAnchor>
+</xdr:wsDr>`;
+
+  const drawingRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart1.xml"/>
+</Relationships>`;
+
+  const sheetRelsPath = `xl/worksheets/_rels/sheet${chartSheetIndex}.xml.rels`;
+  const sheetRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>
+</Relationships>`;
+
+  let sheetXml = await sheetXmlFile.async("string");
+  if (!sheetXml.includes('xmlns:r=')) {
+    sheetXml = sheetXml.replace(
+      "<worksheet ",
+      '<worksheet xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
+    );
+  }
+  sheetXml = sheetXml.replace("</worksheet>", '<drawing r:id="rId1"/></worksheet>');
+
+  let contentTypesXml = await zip.file("[Content_Types].xml").async("string");
+  const drawingOverride = '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>';
+  const chartOverride = '<Override PartName="/xl/charts/chart1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>';
+  if (!contentTypesXml.includes("/xl/drawings/drawing1.xml")) {
+    contentTypesXml = contentTypesXml.replace("</Types>", `${drawingOverride}${chartOverride}</Types>`);
+  }
+
+  zip.file(sheetPath, sheetXml);
+  zip.file(sheetRelsPath, sheetRelsXml);
+  zip.file("xl/drawings/drawing1.xml", drawingXml);
+  zip.file("xl/drawings/_rels/drawing1.xml.rels", drawingRelsXml);
+  zip.file("xl/charts/chart1.xml", chartXml);
+  zip.file("[Content_Types].xml", contentTypesXml);
+
+  const blob = await zip.generateAsync({
+    type: "blob",
+    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 $("export-excel").addEventListener("click", () => {
   // Hanya export transaksi yang sudah selesai (status selesai / completed_at terisi)
-  // Abaikan filter shift aktif: export langsung semua shift per cabang.
+  // Export mengikuti filter periode aktif, tapi mengabaikan filter shift (semua shift ikut diekspor per cabang).
   const finishedRows = reportRawRows.filter((row) => Boolean(row.completed_at));
   if (!finishedRows.length) {
     return showToast("Tidak ada transaksi selesai untuk diekspor pada periode ini.", "error");
@@ -2088,12 +2309,22 @@ $("export-excel").addEventListener("click", () => {
       XLSX.utils.book_append_sheet(workbook, buildShiftWorksheet(unmatchedRows), fallbackName);
     }
 
+    // Tambahkan sheet Bar Chart (mengikuti periode aktif & paket dengan item >= 1)
+    const chartDataRows = buildBarChartDataRows(branchRows);
+    const chartSheetName = sanitizeSheetName("Bar Chart", usedSheetNames);
+    const chartWs = XLSX.utils.json_to_sheet(chartDataRows, { header: ["Paket", "Banyak Item"] });
+    chartWs["!cols"] = [{ wch: 24 }, { wch: 14 }];
+    XLSX.utils.book_append_sheet(workbook, chartWs, chartSheetName);
+    const chartSheetIndex = workbook.SheetNames.length;
+
     const laundryName = branchObj.laundry_name || laundry?.name || "BestLaundry";
     const fileName = `${sanitizeFileName(laundryName)} - ${sanitizeFileName(branchObj.name)} - ${sanitizeFileName(periodLabel)}.xlsx`;
+    const chartTitle = `Item per Paket - ${branchObj.name} (${periodLabel})`;
 
     setTimeout(() => {
-      XLSX.writeFile(workbook, fileName);
-    }, idx * 250);
+      exportWorkbookWithBarChart(workbook, fileName, chartSheetIndex, chartSheetName, chartDataRows.length, chartTitle)
+        .catch(() => XLSX.writeFile(workbook, fileName));
+    }, idx * 300);
     exportedCount += 1;
   });
 
