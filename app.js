@@ -500,13 +500,12 @@ async function loadDashboard() {
   const today = new Date();
   const start = new Date(today.getFullYear(), today.getMonth(), today.getDate()).toISOString();
   const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1).toISOString();
-  const [{ count: employeeCount }, { count: packageCount }, { data: todayRows }] = await Promise.all([
+  const [{ count: employeeCount }, { data: todayRows }] = await Promise.all([
     supabaseClient.from("employees").select("*", { count: "exact", head: true }).eq("owner_id", owner.id).eq("is_active", true),
-    supabaseClient.from("packages").select("*", { count: "exact", head: true }).eq("owner_id", owner.id),
-    supabaseClient.from("transactions").select("total_price").eq("owner_id", owner.id).gte("created_at", start).lt("created_at", tomorrow)
+    supabaseClient.from("transactions").select("total_price, item_count").eq("owner_id", owner.id).gte("created_at", start).lt("created_at", tomorrow)
   ]);
   $("active-employees").textContent = employeeCount || 0;
-  $("package-count").textContent = packageCount || 0;
+  $("today-items").textContent = Math.round((todayRows || []).reduce((sum, row) => sum + Number(row.item_count || 0), 0) * 100) / 100;
   $("today-transactions").textContent = todayRows?.length || 0;
   $("today-revenue").textContent = rupiah((todayRows || []).reduce((sum, row) => sum + Number(row.total_price || 0), 0));
   await loadDashboardPackageChart();
