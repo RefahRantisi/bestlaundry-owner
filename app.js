@@ -1669,11 +1669,29 @@ $("report-period-trigger").addEventListener("click", () => {
   });
 });
 
+$("report-filter-toggle").addEventListener("click", () => {
+  const toggle = $("report-filter-toggle");
+  const panel = $("report-filter-panel");
+  const expanded = toggle.getAttribute("aria-expanded") === "true";
+  toggle.setAttribute("aria-expanded", expanded ? "false" : "true");
+  panel.classList.toggle("hidden", expanded);
+});
+
+function updateReportFilterSummary() {
+  const el = $("report-filter-summary");
+  if (!el) return;
+  const branchText = $("report-branch-trigger")?.textContent || "Semua cabang";
+  const packageText = $("report-package-trigger")?.textContent || "Semua paket";
+  const dateText = $("report-date-trigger")?.textContent || "";
+  el.textContent = [branchText, packageText, dateText].filter(Boolean).join(" · ");
+}
+
 $("load-report").addEventListener("click", loadReport);
 
 async function loadReport() {
   $("report-error").textContent = "";
   if (!$("report-date").value) updateDateInput();
+  updateReportFilterSummary();
   const [start, end] = rangeForPeriod();
   let query = supabaseClient.from("transactions").select("*,branches(name),packages(name,code)").eq("owner_id", owner.id).gte("created_at", start).lt("created_at", end).order("created_at", { ascending: false });
   if ($("report-branch").value) query = query.eq("branch_id", $("report-branch").value);

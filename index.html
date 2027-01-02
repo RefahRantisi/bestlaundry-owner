@@ -533,31 +533,40 @@
       </section>
 
       <section id="page-reports" class="page hidden">
-        <article class="card">
-          <h3>Filter laporan</h3>
-          <p class="card-subtitle">Pilih cabang, paket, dan periode untuk melihat ringkasan transaksi.</p>
-          <div class="form-grid filters-grid">
-            <label>Cabang
-              <input type="hidden" id="report-branch" value="">
-              <button type="button" id="report-branch-trigger" class="select-trigger">Semua cabang</button>
-            </label>
-            <label>Paket
-              <input type="hidden" id="report-package" value="">
-              <button type="button" id="report-package-trigger" class="select-trigger">Semua paket</button>
-            </label>
-            <label>Periode
-              <input type="hidden" id="report-period" value="day">
-              <button type="button" id="report-period-trigger" class="select-trigger">Hari</button>
-            </label>
-            <label id="report-date-label">Tanggal
-              <input type="hidden" id="report-date">
-              <button type="button" id="report-date-trigger" class="select-trigger">Pilih tanggal</button>
-            </label>
+        <article class="card filter-accordion">
+          <button type="button" id="report-filter-toggle" class="filter-accordion-toggle" aria-expanded="false" aria-controls="report-filter-panel">
+            <span class="filter-accordion-text">
+              <strong>Filter laporan</strong>
+              <span id="report-filter-summary" class="hint">Semua cabang · Semua paket · Hari ini</span>
+            </span>
+            <span class="filter-accordion-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+            </span>
+          </button>
+          <div id="report-filter-panel" class="filter-accordion-panel hidden">
+            <div class="form-grid filters-grid">
+              <label>Cabang
+                <input type="hidden" id="report-branch" value="">
+                <button type="button" id="report-branch-trigger" class="select-trigger">Semua cabang</button>
+              </label>
+              <label>Paket
+                <input type="hidden" id="report-package" value="">
+                <button type="button" id="report-package-trigger" class="select-trigger">Semua paket</button>
+              </label>
+              <label>Periode
+                <input type="hidden" id="report-period" value="day">
+                <button type="button" id="report-period-trigger" class="select-trigger">Hari</button>
+              </label>
+              <label id="report-date-label">Tanggal
+                <input type="hidden" id="report-date">
+                <button type="button" id="report-date-trigger" class="select-trigger">Pilih tanggal</button>
+              </label>
+            </div>
+            <div class="form-actions">
+              <button id="load-report" class="button primary" type="button">Muat ulang</button>
+            </div>
+            <p id="report-error" class="error"></p>
           </div>
-          <div class="form-actions">
-            <button id="load-report" class="button primary" type="button">Muat ulang</button>
-          </div>
-          <p id="report-error" class="error"></p>
         </article>
         <div class="stats-grid three">
           <article class="stat-card"><span>Jumlah transaksi</span><strong id="report-transactions">0</strong></article>
