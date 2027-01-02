@@ -423,10 +423,20 @@
             <label>Harga (Rp)
               <input name="price" type="number" min="0" step="1" required placeholder="Contoh: 7000">
             </label>
-            <label>Durasi
-              <input name="duration" type="number" min="1" step="1" required placeholder="Contoh: 2">
+            <div class="form-span-full anti-conflict-bar" style="margin-top:0">
+              <div class="anti-conflict-info">
+                <strong>Paket flat (tanpa durasi)</strong>
+                <span class="hint">Jika aktif, paket tidak memiliki pengaturan durasi jam/hari.</span>
+              </div>
+              <button type="button" id="package-flat-toggle" class="switch-btn" role="switch" aria-checked="false" aria-label="Toggle paket flat">
+                <span class="switch-thumb"></span>
+              </button>
+              <input type="hidden" name="is_flat" id="package-is-flat" value="false">
+            </div>
+            <label id="add-duration-wrap">Durasi
+              <input name="duration" id="package-duration" type="number" min="1" step="1" required placeholder="Contoh: 2">
             </label>
-            <label class="form-span-full">Satuan durasi
+            <label id="add-duration-unit-wrap">Satuan durasi
               <input type="hidden" name="duration_unit" id="package-duration-unit" value="hours">
               <button type="button" id="package-duration-unit-trigger" class="select-trigger">Jam</button>
             </label>
@@ -477,10 +487,20 @@
             <label>Harga (Rp)
               <input name="price" id="edit-package-price" type="number" min="0" step="1" required>
             </label>
-            <label>Durasi
+            <div class="form-span-full anti-conflict-bar" style="margin-top:0">
+              <div class="anti-conflict-info">
+                <strong>Paket flat (tanpa durasi)</strong>
+                <span class="hint">Jika aktif, paket tidak memiliki pengaturan durasi jam/hari.</span>
+              </div>
+              <button type="button" id="edit-package-flat-toggle" class="switch-btn" role="switch" aria-checked="false" aria-label="Toggle paket flat">
+                <span class="switch-thumb"></span>
+              </button>
+              <input type="hidden" name="is_flat" id="edit-package-is-flat" value="false">
+            </div>
+            <label id="edit-duration-wrap">Durasi
               <input name="duration" id="edit-package-duration" type="number" min="1" step="1" required>
             </label>
-            <label class="form-span-full">Satuan durasi
+            <label id="edit-duration-unit-wrap">Satuan durasi
               <input type="hidden" name="duration_unit" id="edit-package-duration-unit" value="hours">
               <button type="button" id="edit-package-duration-unit-trigger" class="select-trigger">Jam</button>
             </label>

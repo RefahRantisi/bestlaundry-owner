@@ -1081,12 +1081,39 @@ async function loadGlobalStatuses(branchId, target = "add", preselectedOrder = n
   return statuses.map((s) => s.name);
 }
 
+function setPackageFlatMode(target, isFlat) {
+  const isEdit = target === "edit";
+  const toggleBtn = $(isEdit ? "edit-package-flat-toggle" : "package-flat-toggle");
+  const hiddenInput = $(isEdit ? "edit-package-is-flat" : "package-is-flat");
+  const durationWrap = $(isEdit ? "edit-duration-wrap" : "add-duration-wrap");
+  const unitWrap = $(isEdit ? "edit-duration-unit-wrap" : "add-duration-unit-wrap");
+  const durationInput = $(isEdit ? "edit-package-duration" : "package-duration");
+
+  toggleBtn.classList.toggle("on", isFlat);
+  toggleBtn.setAttribute("aria-checked", isFlat ? "true" : "false");
+  hiddenInput.value = isFlat ? "true" : "false";
+  durationWrap.classList.toggle("hidden", isFlat);
+  unitWrap.classList.toggle("hidden", isFlat);
+  durationInput.required = !isFlat;
+}
+
+$("package-flat-toggle").addEventListener("click", () => {
+  const current = $("package-is-flat").value === "true";
+  setPackageFlatMode("add", !current);
+});
+
+$("edit-package-flat-toggle").addEventListener("click", () => {
+  const current = $("edit-package-is-flat").value === "true";
+  setPackageFlatMode("edit", !current);
+});
+
 $("open-package-add").addEventListener("click", async () => {
   $("package-add-error").textContent = "";
   $("package-form").reset();
   const branchId = branches[0]?.id || "";
   setBranchFieldValue("package-branch", "package-branch-trigger", branchId);
   setOptionFieldValue("package-duration-unit", "package-duration-unit-trigger", DURATION_UNIT_OPTIONS, "hours");
+  setPackageFlatMode("add", false);
   customStatuses = [];
   renderCustomStatuses("add");
   await loadGlobalStatuses(branchId, "add");
@@ -1135,8 +1162,10 @@ async function openEditPackage(packageId) {
   setBranchFieldValue("edit-package-branch", "edit-package-branch-trigger", pkg.branch_id || "");
   $("edit-package-name").value = pkg.name || "";
   $("edit-package-price").value = Number(pkg.price || 0);
-  $("edit-package-duration").value = Number(pkg.duration_value || 1);
+  const isFlat = Boolean(pkg.is_flat);
+  $("edit-package-duration").value = isFlat ? "" : Number(pkg.duration_value || 1);
   setOptionFieldValue("edit-package-duration-unit", "edit-package-duration-unit-trigger", DURATION_UNIT_OPTIONS, pkg.duration_unit || "hours");
+  setPackageFlatMode("edit", isFlat);
 
   const pkgStatuses = (pkg.package_statuses || [])
     .slice()
@@ -1231,17 +1260,20 @@ $("package-form").addEventListener("submit", async (event) => {
 
   setBusy(submitButton, true, "Menyimpan...");
   try {
+    const isFlat = $("package-is-flat").value === "true";
     const res = await callEdgeFunction("manage-package", {
       action: "create",
       branch_id: branchId,
       name,
       price: Number(form.get("price")),
-      duration: Number(form.get("duration")),
-      duration_unit: form.get("duration_unit"),
+      is_flat: isFlat,
+      duration: isFlat ? null : Number(form.get("duration")),
+      duration_unit: isFlat ? null : form.get("duration_unit"),
       statuses
     });
     if (!res.ok) return $("package-add-error").textContent = res.error || "Gagal membuat paket.";
     formEl.reset();
+    setPackageFlatMode("add", false);
     customStatuses = [];
     renderCustomStatuses("add");
     await Promise.all([loadPackages(), loadDashboard()]);
@@ -1266,14 +1298,16 @@ $("package-edit-form").addEventListener("submit", async (event) => {
 
   setBusy(submitButton, true, "Menyimpan...");
   try {
+    const isFlat = $("edit-package-is-flat").value === "true";
     const res = await callEdgeFunction("manage-package", {
       action: "update",
       package_id: packageId,
       branch_id: branchId,
       name,
       price: Number(form.get("price")),
-      duration: Number(form.get("duration")),
-      duration_unit: form.get("duration_unit"),
+      is_flat: isFlat,
+      duration: isFlat ? null : Number(form.get("duration")),
+      duration_unit: isFlat ? null : form.get("duration_unit"),
       statuses
     });
     if (!res.ok) return $("package-edit-error").textContent = res.error || "Gagal memperbarui paket.";
@@ -1297,7 +1331,7 @@ async function loadPackages() {
       <td>${escapeHtml(row.name)}</td>
       <td>${escapeHtml(row.code)}</td>
       <td>${rupiah(row.price)}</td>
-      <td>${row.duration_value} ${row.duration_unit === "hours" ? "jam" : "hari"}</td>
+      <td>${row.is_flat ? `<span class="status-badge active">Flat</span>` : `${row.duration_value} ${row.duration_unit === "hours" ? "jam" : "hari"}`}</td>
       <td>${(row.package_statuses || []).sort((a, b) => a.sort_order - b.sort_order).map((s) => escapeHtml(s.status_name)).join(", ")}</td>
       <td><button type="button" class="button secondary compact" data-edit-package="${row.id}">Edit</button></td>
     </tr>
