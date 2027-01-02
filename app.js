@@ -10,6 +10,8 @@ let packages = [];
 let allPackages = [];
 let selectedPackageBranch = "";
 let reportRows = [];
+let reportRawRows = [];
+let allShifts = [];
 let selectedStatuses = [];
 let customStatuses = [];
 let editSelectedStatuses = [];
@@ -589,6 +591,15 @@ async function loadBranches() {
   document.querySelectorAll("[data-edit-branch]").forEach((button) => {
     button.addEventListener("click", () => openEditBranch(button.dataset.editBranch));
   });
+
+  const { data: allShiftData } = await supabaseClient
+    .from("shifts")
+    .select("*")
+    .eq("owner_id", owner.id)
+    .order("start_time")
+    .order("name");
+  allShifts = allShiftData || [];
+  refreshReportShiftOptions();
 
   await loadGlobalStatuses($("package-branch").value);
   await loadPackages();
@@ -1629,6 +1640,93 @@ function rangeForPeriod() {
   return [monday.toISOString(), end.toISOString()];
 }
 
+function timeToMinutes(hhmm) {
+  const [h = 0, m = 0] = String(hhmm || "00:00").split(":").map(Number);
+  return h * 60 + m;
+}
+
+function formatTimeHHMM(isoString) {
+  if (!isoString) return "-";
+  const d = new Date(isoString);
+  if (Number.isNaN(d.getTime())) return "-";
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+function formatDateOnlyID(isoString) {
+  if (!isoString) return "-";
+  const d = new Date(isoString);
+  if (Number.isNaN(d.getTime())) return "-";
+  return `${d.getDate()} ${MONTH_SHORT[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+function matchShiftForTransaction(tx, branchShifts) {
+  if (!branchShifts || !branchShifts.length) return null;
+  // Jika sudah selesai, gunakan Jam Selesai (completed_at). Jika belum, gunakan Jam Masuk (created_at).
+  const refIso = tx.completed_at || tx.created_at;
+  if (!refIso) return null;
+  const d = new Date(refIso);
+  if (Number.isNaN(d.getTime())) return null;
+  const refMin = d.getHours() * 60 + d.getMinutes();
+
+  return branchShifts.find((s) => {
+    const startMin = timeToMinutes(s.start_time);
+    const endMin = timeToMinutes(s.end_time);
+    if (startMin === endMin) return true;
+    if (startMin < endMin) return refMin >= startMin && refMin < endMin;
+    return refMin >= startMin || refMin < endMin;
+  }) || null;
+}
+
+function sanitizeSheetName(name, usedNames) {
+  let clean = String(name || "Shift")
+    .replace(/[\\/?*[\]:]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!clean) clean = "Shift";
+  clean = clean.slice(0, 31).trim();
+  let candidate = clean;
+  let counter = 2;
+  while (usedNames.has(candidate.toLowerCase())) {
+    const suffix = ` ${counter}`;
+    candidate = `${clean.slice(0, 31 - suffix.length).trim()}${suffix}`;
+    counter += 1;
+  }
+  usedNames.add(candidate.toLowerCase());
+  return candidate;
+}
+
+function sanitizeFileName(name) {
+  return String(name || "")
+    .replace(/[\\/:*?"<>|]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function getReportShiftOptions() {
+  const branchId = $("report-branch").value;
+  const filtered = allShifts.filter((s) => !branchId || s.branch_id === branchId);
+  const seen = new Set();
+  const options = [{ value: "", label: "Semua shift" }];
+  filtered.forEach((s) => {
+    const key = branchId ? s.id : s.name.trim().toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    options.push({
+      value: branchId ? s.id : `name:${s.name.trim().toLowerCase()}`,
+      label: s.name,
+      sublabel: branchId ? `${s.start_time} – ${s.end_time}` : ""
+    });
+  });
+  return options;
+}
+
+function refreshReportShiftOptions() {
+  const prevValue = $("report-shift").value;
+  const options = getReportShiftOptions();
+  const valid = options.some((opt) => opt.value === prevValue) ? prevValue : "";
+  setOptionFieldValue("report-shift", "report-shift-trigger", options, valid, "Semua shift");
+}
+
 $("report-branch-trigger").addEventListener("click", () => {
   const options = [{ value: "", label: "Semua cabang" }, ...branches.map((b) => ({ value: b.id, label: b.name, sublabel: b.address || "" }))];
   openOptionPicker({
@@ -1638,6 +1736,7 @@ $("report-branch-trigger").addEventListener("click", () => {
     onSelect: (value) => {
       setBranchFilterValue("report-branch", "report-branch-trigger", value);
       refreshReportPackageOptions();
+      refreshReportShiftOptions();
       loadReport();
     }
   });
@@ -1651,6 +1750,19 @@ $("report-package-trigger").addEventListener("click", () => {
     selectedValue: $("report-package").value,
     onSelect: (value) => {
       setOptionFieldValue("report-package", "report-package-trigger", options, value, "Semua paket");
+      loadReport();
+    }
+  });
+});
+
+$("report-shift-trigger").addEventListener("click", () => {
+  const options = getReportShiftOptions();
+  openOptionPicker({
+    title: "Filter shift",
+    options,
+    selectedValue: $("report-shift").value,
+    onSelect: (value) => {
+      setOptionFieldValue("report-shift", "report-shift-trigger", options, value, "Semua shift");
       loadReport();
     }
   });
@@ -1682,8 +1794,9 @@ function updateReportFilterSummary() {
   if (!el) return;
   const branchText = $("report-branch-trigger")?.textContent || "Semua cabang";
   const packageText = $("report-package-trigger")?.textContent || "Semua paket";
+  const shiftText = $("report-shift-trigger")?.textContent || "Semua shift";
   const dateText = $("report-date-trigger")?.textContent || "";
-  el.textContent = [branchText, packageText, dateText].filter(Boolean).join(" · ");
+  el.textContent = [branchText, packageText, shiftText, dateText].filter(Boolean).join(" · ");
 }
 
 $("load-report").addEventListener("click", loadReport);
@@ -1693,22 +1806,71 @@ async function loadReport() {
   if (!$("report-date").value) updateDateInput();
   updateReportFilterSummary();
   const [start, end] = rangeForPeriod();
-  let query = supabaseClient.from("transactions").select("*,branches(name),packages(name,code)").eq("owner_id", owner.id).gte("created_at", start).lt("created_at", end).order("created_at", { ascending: false });
-  if ($("report-branch").value) query = query.eq("branch_id", $("report-branch").value);
-  if ($("report-package").value) query = query.eq("package_id", $("report-package").value);
-  const { data, error } = await query;
-  if (error) {
-    $("report-error").textContent = error.message;
+
+  const [txRes, shiftRes] = await Promise.all([
+    (() => {
+      let query = supabaseClient
+        .from("transactions")
+        .select("*,branches(name),packages(name,code)")
+        .eq("owner_id", owner.id)
+        .gte("created_at", start)
+        .lt("created_at", end)
+        .order("created_at", { ascending: false });
+      if ($("report-branch").value) query = query.eq("branch_id", $("report-branch").value);
+      if ($("report-package").value) query = query.eq("package_id", $("report-package").value);
+      return query;
+    })(),
+    supabaseClient
+      .from("shifts")
+      .select("*")
+      .eq("owner_id", owner.id)
+      .order("start_time")
+      .order("name")
+  ]);
+
+  if (txRes.error) {
+    $("report-error").textContent = txRes.error.message;
     return;
   }
-  reportRows = data || [];
+  if (!shiftRes.error) {
+    allShifts = shiftRes.data || [];
+    refreshReportShiftOptions();
+  }
+
+  const rawRows = txRes.data || [];
+  reportRawRows = rawRows.map((row) => {
+    const branchShifts = allShifts.filter((s) => s.branch_id === row.branch_id);
+    const matchedShift = matchShiftForTransaction(row, branchShifts);
+    return {
+      ...row,
+      matched_shift_id: matchedShift?.id || "",
+      matched_shift_name: matchedShift?.name || "Tanpa Shift"
+    };
+  });
+
+  const shiftFilter = $("report-shift").value;
+  reportRows = reportRawRows.filter((row) => {
+    if (!shiftFilter) return true;
+    if (shiftFilter.startsWith("name:")) {
+      const targetName = shiftFilter.slice(5);
+      return row.matched_shift_name.trim().toLowerCase() === targetName;
+    }
+    return row.matched_shift_id === shiftFilter;
+  });
+
   $("report-transactions").textContent = reportRows.length;
   $("report-revenue").textContent = rupiah(reportRows.reduce((sum, row) => sum + Number(row.total_price || 0), 0));
   $("report-items").textContent = Math.round(reportRows.reduce((sum, row) => sum + Number(row.item_count || 0), 0) * 100) / 100;
-  $("export-excel").disabled = reportRows.length === 0;
+
+  const hasExportable = reportRawRows.some((row) => Boolean(row.completed_at));
+  $("export-excel").disabled = !hasExportable;
+
   $("report-list").innerHTML = reportRows.map((row) => `
     <tr>
-      <td>${new Date(row.created_at).toLocaleString("id-ID")}</td>
+      <td>${escapeHtml(formatDateOnlyID(row.completed_at || row.created_at))}</td>
+      <td>${escapeHtml(formatTimeHHMM(row.created_at))}</td>
+      <td>${escapeHtml(formatTimeHHMM(row.completed_at))}</td>
+      <td>${escapeHtml(row.matched_shift_name)}</td>
       <td>${escapeHtml(row.branches?.name || "-")}</td>
       <td>${escapeHtml(row.packages?.name || "-")}</td>
       <td>${escapeHtml(row.packages?.code || "-")}</td>
@@ -1716,30 +1878,93 @@ async function loadReport() {
       <td>${rupiah(row.total_price)}</td>
       <td>${escapeHtml(row.status)}</td>
     </tr>
-  `).join("") || `<tr><td colspan="7" class="empty-cell">Tidak ada transaksi pada periode ini.</td></tr>`;
+  `).join("") || `<tr><td colspan="10" class="empty-cell">Tidak ada transaksi pada filter ini.</td></tr>`;
 }
 
-$("export-excel").addEventListener("click", () => {
-  if (!reportRows.length) return showToast("Tidak ada data untuk diekspor.", "error");
-  const rows = reportRows.map((row) => ({
-    Tanggal: new Date(row.created_at).toLocaleString("id-ID"),
+function buildShiftWorksheet(rows) {
+  const dataRows = rows.map((row) => ({
+    Tanggal: formatDateOnlyID(row.completed_at || row.created_at),
+    "Jam Masuk": formatTimeHHMM(row.created_at),
+    "Jam Selesai": formatTimeHHMM(row.completed_at),
     Cabang: row.branches?.name || "",
     Paket: row.packages?.name || "",
     Kode: row.packages?.code || "",
     Item: Number(row.item_count || 0),
-    Pendapatan: Number(row.total_price || 0),
-    Status: row.status || ""
+    Pendapatan: Number(row.total_price || 0)
   }));
-  const summary = [{
-    Jumlah_transaksi: reportRows.length,
-    Pendapatan: reportRows.reduce((sum, row) => sum + Number(row.total_price || 0), 0),
-    Jumlah_item: reportRows.reduce((sum, row) => sum + Number(row.item_count || 0), 0)
-  }];
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(summary), "Ringkasan");
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(rows), "Detail");
-  XLSX.writeFile(workbook, `laporan-bestlaundry-${new Date().toISOString().slice(0, 10)}.xlsx`);
-  showToast("File Excel berhasil diunduh.");
+
+  const totalRevenue = rows.reduce((sum, row) => sum + Number(row.total_price || 0), 0);
+  const totalItems = Math.round(rows.reduce((sum, row) => sum + Number(row.item_count || 0), 0) * 100) / 100;
+
+  dataRows.push({
+    Tanggal: "TOTAL",
+    "Jam Masuk": "",
+    "Jam Selesai": "",
+    Cabang: "",
+    Paket: "",
+    Kode: "",
+    Item: totalItems,
+    Pendapatan: totalRevenue
+  });
+
+  return XLSX.utils.json_to_sheet(dataRows, {
+    header: ["Tanggal", "Jam Masuk", "Jam Selesai", "Cabang", "Paket", "Kode", "Item", "Pendapatan"]
+  });
+}
+
+$("export-excel").addEventListener("click", () => {
+  // Hanya export transaksi yang sudah selesai (status selesai / completed_at terisi)
+  // Abaikan filter shift aktif: export langsung semua shift per cabang.
+  const finishedRows = reportRawRows.filter((row) => Boolean(row.completed_at));
+  if (!finishedRows.length) {
+    return showToast("Tidak ada transaksi selesai untuk diekspor pada periode ini.", "error");
+  }
+
+  const selectedBranchId = $("report-branch").value;
+  const targetBranches = selectedBranchId
+    ? branches.filter((b) => b.id === selectedBranchId)
+    : branches.filter((b) => finishedRows.some((r) => r.branch_id === b.id));
+
+  if (!targetBranches.length) {
+    return showToast("Cabang tidak ditemukan untuk diekspor.", "error");
+  }
+
+  const periodLabel = $("report-date-trigger")?.textContent || new Date().toISOString().slice(0, 10);
+  let exportedCount = 0;
+
+  targetBranches.forEach((branchObj, idx) => {
+    const branchRows = finishedRows.filter((r) => r.branch_id === branchObj.id);
+    if (!branchRows.length && !selectedBranchId) return;
+
+    const branchShifts = allShifts
+      .filter((s) => s.branch_id === branchObj.id)
+      .sort((a, b) => timeToMinutes(a.start_time) - timeToMinutes(b.start_time) || a.name.localeCompare(b.name));
+
+    const workbook = XLSX.utils.book_new();
+    const usedSheetNames = new Set();
+
+    branchShifts.forEach((shift) => {
+      const shiftRows = branchRows.filter((r) => r.matched_shift_id === shift.id);
+      const sheetName = sanitizeSheetName(shift.name, usedSheetNames);
+      XLSX.utils.book_append_sheet(workbook, buildShiftWorksheet(shiftRows), sheetName);
+    });
+
+    const unmatchedRows = branchRows.filter((r) => !branchShifts.some((s) => s.id === r.matched_shift_id));
+    if (unmatchedRows.length || !branchShifts.length) {
+      const fallbackName = sanitizeSheetName("Tanpa Shift", usedSheetNames);
+      XLSX.utils.book_append_sheet(workbook, buildShiftWorksheet(unmatchedRows), fallbackName);
+    }
+
+    const laundryName = branchObj.laundry_name || laundry?.name || "BestLaundry";
+    const fileName = `${sanitizeFileName(laundryName)} - ${sanitizeFileName(branchObj.name)} - ${sanitizeFileName(periodLabel)}.xlsx`;
+
+    setTimeout(() => {
+      XLSX.writeFile(workbook, fileName);
+    }, idx * 250);
+    exportedCount += 1;
+  });
+
+  showToast(exportedCount > 1 ? `${exportedCount} file Excel per cabang berhasil diunduh.` : "File Excel berhasil diunduh.");
 });
 
 /* ===========================================================
