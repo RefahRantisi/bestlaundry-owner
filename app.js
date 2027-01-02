@@ -556,10 +556,17 @@ async function loadDashboardPackageChart() {
     }
   });
 
-  const series = Array.from(bucketMap.values()).map((item) => ({
-    label: item.label,
-    value: Math.round(item.totalItems * 100) / 100
-  }));
+  const series = Array.from(bucketMap.values())
+    .map((item) => ({
+      label: item.label,
+      value: Math.round(item.totalItems * 100) / 100
+    }))
+    .filter((item) => item.value >= 1);
+
+  if (!series.length) {
+    container.innerHTML = `<div class="bar-chart-empty">Belum ada paket dengan jumlah item ≥ 1${branchId ? " pada cabang ini" : ""}.</div>`;
+    return;
+  }
 
   renderDashboardBarChart(container, series);
 }
